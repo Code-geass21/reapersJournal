@@ -270,6 +270,13 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
     total_exited = sum(Decimal(str(e.size)) for e in exits)
     current_open_size = Decimal(str(trade.size)) - total_exited
 
+    # FIX FOR BUG 105: exits freeze FX rates for the original pair, so the instrument
+    # cannot change once any exit exists (it would mix two pairs in realised P&L).
+    if ('instrument_id' in update_data and update_data['instrument_id'] != trade.instrument_id
+            and exits):
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Cannot change the instrument after partial exits exist.")
+
     # FIX FOR BUG 51 & 50: Quantize to prevent precision ghosts
     if 'size' in update_data:
         new_size = Decimal(str(update_data['size'])).quantize(Decimal('0.01'))

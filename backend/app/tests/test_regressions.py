@@ -147,3 +147,17 @@ def test_unknown_or_unused_setting_rejected(client, db):
     # admin-only endpoint; a normal user must not be able to write settings at all
     r = client.put("/api/settings/global/price_refresh_secs", json={"value": 5})
     assert r.status_code in (401, 403)
+
+
+# ---------------- 105: instrument locked once exits exist ----------------
+def test_instrument_change_blocked_after_partial_exit(client, db, test_user_data):
+    d = test_user_data
+    set_price(db, d["jpy_conversion_symbol"], 150.0)
+    tid = _create(client, d, "jpy_instrument_id", "long", 150.00, size=1.0)
+    ex = client.post(f"/api/trades/{tid}/executions", headers=d["headers"],
+                     json={"execution_type": "exit", "price": 151.0, "size": 0.5})
+    assert ex.status_code == 200, ex.text
+    res = client.put(f"/api/trades/{tid}", headers=d["headers"],
+                     json={"direction": "long", "instrument_id": d["instrument_id"]})
+    assert res.status_code == 400, res.text
+    assert "partial exits" in res.json()["detail"]
