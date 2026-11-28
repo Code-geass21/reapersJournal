@@ -148,6 +148,20 @@ export default function Settings() {
         }
     };
 
+    const handleDeleteInstrument = async (inst) => {
+        if (!window.confirm(`Remove ${inst.symbol}? If historical trades use it, it will be archived instead of permanently deleted.`)) return;
+        try {
+            const res = await api.delete(`/instruments/${inst.id}`);
+            const listRes = await api.get('/instruments/');
+            setInstruments(listRes.data);
+            if (res.data?.action === 'archived') {
+                alert(res.data.detail);
+            }
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to remove instrument');
+        }
+    };
+
     const handleDownloadBackup = async () => {
         setDownloading(true);
         try {
@@ -342,14 +356,36 @@ export default function Settings() {
 
                     <div style={{ background: 'var(--bg-panel)', padding: '1.5rem', borderRadius: '8px' }}>
                         <h3 style={{ marginTop: 0, color: 'var(--text-primary)' }}>Active Instruments</h3>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '1rem' }}>
-                            {instruments.map(inst => (
-                                <div key={inst.id} style={{ background: 'var(--bg-color)', padding: '1rem', borderRadius: '4px', textAlign: 'center', border: '1px solid var(--border-color)' }}>
-                                    <div style={{ fontWeight: 'bold', color: 'var(--text-primary)' }}>{inst.symbol}</div>
-                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Pip: {inst.pip_size}</div>
-                                </div>
-                            ))}
-                        </div>
+                        {instruments.length === 0 ? (
+                            <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+                                No instruments configured yet. Add the pairs you trade above.
+                            </p>
+                        ) : (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '1rem' }}>
+                                {instruments.map(inst => (
+                                    <div key={inst.id} style={{ position: 'relative', background: 'var(--bg-color)', padding: '1rem', borderRadius: '4px', textAlign: 'center', border: '1px solid var(--border-color)' }}>
+                                        {userRole === 'admin' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeleteInstrument(inst)}
+                                                title={`Remove ${inst.symbol}`}
+                                                style={{
+                                                    position: 'absolute', top: '6px', right: '8px',
+                                                    background: 'transparent', border: 'none',
+                                                    color: '#ef4444', cursor: 'pointer',
+                                                    fontSize: '1rem', lineHeight: 1, padding: '2px'
+                                                }}
+                                            >
+                                                ×
+                                            </button>
+                                        )}
+                                        <div style={{ fontWeight: 'bold', color: 'var(--text-primary)' }}>{inst.symbol}</div>
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Pip: {inst.pip_size} · {inst.quote_ccy}</div>
+                                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>{inst.provider_symbol}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </>
             )}
@@ -490,30 +526,40 @@ export default function Settings() {
                             <input type="password" value={restorePassword} onChange={e => setRestorePassword(e.target.value)} placeholder="Enter password to authorize..." required style={{ width: '100%', padding: '0.75rem', background: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'var(--text-primary)' }} />
                         </div>
                         <button type="submit" disabled={restoring} style={{ background: restoring ? 'var(--border-color)' : '#ef4444', color: 'var(--text-primary)', padding: '1rem', fontWeight: 'bold', border: 'none', cursor: restoring ? 'not-allowed' : 'pointer', borderRadius: '4px', marginTop: '0.5rem' }}>
-                            {restoring ? 'Restoring Data...' : 'Overwrite & Restore'}
+                            {restoring ? 'Restoring Data...' : 'Restore Backup'}
                         </button>
                     </form>
                 </div>
             )}
 
-            {/* FIX FOR BUG 61: Secure Password Modal */}
-            {deleteModalOpen && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-                    <div style={{ background: 'var(--bg-panel)', padding: '2rem', borderRadius: '8px', width: '300px' }}>
-                        <h3 style={{ margin: '0 0 1rem 0', color: '#ef4444' }}>Delete {userToDelete?.username}?</h3>
-                        <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>This permanently wipes all their trades and images.</p>
-                        <form onSubmit={confirmDeleteUser}>
+            {deleteModalOpen && userToDelete && (
+                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+                    <div style={{ background: 'var(--bg-panel)', padding: '2rem', borderRadius: '8px', maxWidth: '400px', width: '100%', border: '1px solid var(--border-color)' }}>
+                        <h3 style={{ marginTop: 0, color: '#ef4444' }}>Delete User: {userToDelete.username}</h3>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>Enter your admin password to confirm permanent deletion.</p>
+                        <form onSubmit={confirmDeleteUser} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                             <input
                                 type="password"
-                                placeholder="Enter your admin password"
                                 value={adminPassword}
                                 onChange={e => setAdminPassword(e.target.value)}
+                                placeholder="Admin password"
                                 required
-                                style={{ width: '100%', padding: '0.75rem', background: 'var(--bg-color)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '4px', marginBottom: '1rem' }}
+                                style={{ padding: '0.6rem', background: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: '4px', color: 'var(--text-primary)' }}
                             />
-                            <div style={{ display: 'flex', gap: '1rem' }}>
-                                <button type="submit" style={{ flex: 1, background: '#ef4444', color: 'var(--text-primary)', padding: '0.5rem', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Confirm</button>
-                                <button type="button" onClick={() => setDeleteModalOpen(false)} style={{ flex: 1, background: 'transparent', color: 'var(--text-muted)', padding: '0.5rem', border: '1px solid var(--border-color)', borderRadius: '4px', cursor: 'pointer' }}>Cancel</button>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => { setDeleteModalOpen(false); setUserToDelete(null); setAdminPassword(''); }}
+                                    style={{ padding: '0.5rem 1rem', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '4px', cursor: 'pointer' }}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    style={{ padding: '0.5rem 1rem', background: '#ef4444', border: 'none', color: '#fff', fontWeight: 'bold', borderRadius: '4px', cursor: 'pointer' }}
+                                >
+                                    Confirm Delete
+                                </button>
                             </div>
                         </form>
                     </div>

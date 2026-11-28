@@ -10,6 +10,7 @@ from app.schemas.trade import TradeCreate, TradeUpdate, TradeExecutionCreate
 from app.services import pnl_service, log_service, alert_service
 from app.utils.trading_math import calculate_quote_pnl
 
+
 def _evaluate_rule_violations(db: Session, strategy_id: int, trade_in: TradeCreate) -> dict:
     rules = db.query(StrategyRule).filter(StrategyRule.strategy_id == strategy_id).all()
     violations = {}
@@ -48,6 +49,7 @@ def _evaluate_rule_violations(db: Session, strategy_id: int, trade_in: TradeCrea
                         violations['risk_invalid_sl'] = "Invalid Stop Loss placement. Risk must be > 0."
     return violations
 
+
 def _calculate_weighted_r_multiple(db: Session, trade: Trade) -> float:
     # FIX FOR BUG 52: Use the initial stop loss to calculate R, preventing breaks when SL is moved to breakeven
     if not trade.initial_stop_loss:
@@ -75,6 +77,7 @@ def _calculate_weighted_r_multiple(db: Session, trade: Trade) -> float:
         exit_price=weighted_exit_price,
         stop_loss=float(trade.initial_stop_loss)
     )
+
 
 def _quote_pnl(trade: Trade, ex: TradeExecution, contract_size) -> Decimal:
     """P&L of one exit in the instrument's quote currency (exact Decimal)."""
@@ -133,9 +136,9 @@ def _freeze_legacy_rates(db: Session, trade: Trade, instrument: Instrument):
 def _pnl_for_exit(db: Session, trade: Trade, instrument: Instrument, exit_price, size):
     """
     FIX FOR BUGS 88 & 102: one place for the FX fallback chain. Returns (pnl_data, rate_source).
-      1. fresh live rate            -> 'live'
-      2. last rate stored on trade  -> 'trade_last'
-      3. any cached rate, stale ok  -> 'stale' (written to app_logs as WARNING)
+    1. fresh live rate            -> 'live'
+    2. last rate stored on trade  -> 'trade_last'
+    3. any cached rate, stale ok  -> 'stale' (written to app_logs as WARNING)
     """
     inst_dict = {"contract_size": instrument.contract_size, "pip_size": instrument.pip_size, "quote_ccy": instrument.quote_ccy}
     kw = dict(db=db, direction=trade.direction, entry_price=float(trade.entry_price),
@@ -198,6 +201,8 @@ def create_trade(db: Session, user_id: int, trade_in: TradeCreate) -> Trade:
     instrument = db.query(Instrument).filter(Instrument.id == trade_in.instrument_id).first()
     if not instrument:
         raise HTTPException(status_code=400, detail="Invalid instrument.")
+    if not instrument.is_active:
+        raise HTTPException(status_code=400, detail="Cannot log new trades against an archived instrument.")
 
     trade_data = trade_in.model_dump(exclude={"condition_checks", "initial_execution"})
 
@@ -259,9 +264,9 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
 
     if 'instrument_id' in update_data and update_data['instrument_id'] != trade.instrument_id:
         instrument = db.query(Instrument).filter(Instrument.id == update_data['instrument_id']).first()
-        if not instrument:
+        if not instrument or not instrument.is_active:
             db.rollback()
-            raise HTTPException(status_code=400, detail="Invalid instrument.")
+            raise HTTPException(status_code=400, detail="Invalid or archived instrument.")
 
     exits = db.query(TradeExecution).filter(
         TradeExecution.trade_id == trade.id,
