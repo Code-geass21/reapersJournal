@@ -27,6 +27,33 @@ export default function TradeForm() {
         emotion: ''
     });
 
+    const [riskPreview, setRiskPreview] = useState(null);
+
+    useEffect(() => {
+        if (!trade.strategy_id) {
+            setRiskPreview(null);
+            return;
+        }
+        const timer = setTimeout(async () => {
+            try {
+                const params = new URLSearchParams();
+                if (trade.instrument_id) params.append('instrument_id', trade.instrument_id);
+                if (trade.direction) params.append('direction', trade.direction);
+                if (trade.entry_price) params.append('entry_price', trade.entry_price);
+                if (trade.stop_loss) params.append('stop_loss', trade.stop_loss);
+                if (trade.take_profit) params.append('take_profit', trade.take_profit);
+                if (trade.size) params.append('size', trade.size);
+                if (id) params.append('exclude_trade_id', id);
+
+                const res = await api.get(`/strategies/${trade.strategy_id}/risk-status?${params.toString()}`);
+                setRiskPreview(res.data);
+            } catch {
+                setRiskPreview(null);
+            }
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [trade.strategy_id, trade.instrument_id, trade.direction, trade.entry_price, trade.stop_loss, trade.take_profit, trade.size, id]);
+
     useEffect(() => {
         const fetchData = async () => {
             try {
@@ -108,6 +135,8 @@ export default function TradeForm() {
         i => i.market_code === trade.market && (i.is_active || (id && i.id === parseInt(trade.instrument_id)))
     );
 
+    const isSubmitDisabled = filteredInstruments.length === 0 || (!id && Boolean(riskPreview?.proposed?.is_blocked));
+
     return (
         <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
             <h2 style={{ marginBottom: '2rem' }}>{id ? 'Edit Trade' : 'Log New Trade'}</h2>
@@ -185,6 +214,97 @@ export default function TradeForm() {
                     </div>
                 </div>
 
+                {riskPreview && (
+                    <div style={{
+                        background: 'var(--bg-color)',
+                        padding: '1rem 1.25rem',
+                        borderRadius: '6px',
+                        border: `1px solid ${Object.keys(riskPreview.violations || {}).length > 0 ? (riskPreview.proposed?.is_blocked ? '#ef4444' : '#eab308') : 'var(--border-color)'}`
+                    }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <strong style={{ color: 'var(--accent)', fontSize: '0.88rem' }}>
+                                Pre-Trade Risk &amp; Exposure Monitor ({riskPreview.capital.capital_base_mode === 'net_funding' ? 'Net Funding' : 'Current Balance'}: ${(riskPreview.capital.capital_base_usd || 0).toFixed(2)})
+                            </strong>
+                            <span style={{
+                                fontSize: '0.72rem', fontWeight: 'bold', padding: '0.2rem 0.5rem', borderRadius: '4px',
+                                background: riskPreview.risk_config.enforcement_mode === 'block' ? '#ef444425' : '#eab30825',
+                                color: riskPreview.risk_config.enforcement_mode === 'block' ? '#ef4444' : '#eab308'
+                            }}>
+                                {riskPreview.risk_config.enforcement_mode === 'block' ? 'HARD BLOCK MODE' : 'SOFT WARN MODE'}
+                            </span>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem', fontSize: '0.8rem' }}>
+                            <div>
+                                <div style={{ color: 'var(--text-muted)' }}>This Trade Risk</div>
+                                <div style={{ fontWeight: 'bold', color: 'var(--text-primary)' }}>
+                                    {riskPreview.proposed?.risk_usd != null
+                                        ? `$${riskPreview.proposed.risk_usd.toFixed(2)} (${riskPreview.proposed.risk_pct != null ? `${riskPreview.proposed.risk_pct.toFixed(2)}%` : '—'})`
+                                        : 'Enter Entry, SL & Lots'}
+                                </div>
+                                {riskPreview.proposed?.suggested_max_lots != null && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setTrade(prev => ({ ...prev, size: String(riskPreview.proposed.suggested_max_lots) }))}
+                                        style={{ marginTop: '4px', background: 'transparent', border: '1px solid var(--accent)', color: 'var(--accent)', fontSize: '0.72rem', padding: '2px 6px', borderRadius: '4px', cursor: 'pointer' }}
+                                    >
+                                        Use Max Lots: {riskPreview.proposed.suggested_max_lots}
+                                    </button>
+                                )}
+                            </div>
+
+                            <div>
+                                <div style={{ color: 'var(--text-muted)' }}>Total Open Exposure (After)</div>
+                                <div style={{ fontWeight: 'bold', color: 'var(--text-primary)' }}>
+                                    ${(riskPreview.exposure.open_risk_usd || 0).toFixed(2)} ({riskPreview.exposure.open_risk_pct != null ? `${riskPreview.exposure.open_risk_pct.toFixed(2)}%` : '—'})
+                                    {' → '}
+                                    ${(riskPreview.proposed?.projected_open_risk_usd ?? riskPreview.exposure.open_risk_usd ?? 0).toFixed(2)}
+                                    {' '}
+                                    ({riskPreview.proposed?.projected_open_risk_pct != null ? `${riskPreview.proposed.projected_open_risk_pct.toFixed(2)}%` : '—'})
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                    Open Trades: {riskPreview.exposure.open_trades_count} → {riskPreview.proposed?.projected_open_trades ?? riskPreview.exposure.open_trades_count}
+                                </div>
+                            </div>
+
+                            <div>
+                                <div style={{ color: 'var(--text-muted)' }}>Today (IST)</div>
+                                <div style={{ fontWeight: 'bold', color: riskPreview.daily.loss_usd > 0 ? '#ef4444' : '#22c55e' }}>
+                                    {riskPreview.daily.loss_usd > 0
+                                        ? `-$${riskPreview.daily.loss_usd.toFixed(2)} (-${riskPreview.daily.loss_pct != null ? `${riskPreview.daily.loss_pct.toFixed(2)}%` : '—'})`
+                                        : `+$${riskPreview.daily.profit_usd.toFixed(2)} (+${riskPreview.daily.profit_pct != null ? `${riskPreview.daily.profit_pct.toFixed(2)}%` : '—'})`}
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                    Trades: {riskPreview.daily.trades_today}{riskPreview.risk_config.max_trades_per_day ? ` / ${riskPreview.risk_config.max_trades_per_day}` : ''}
+                                    {riskPreview.proposed?.planned_rr != null ? ` · R:R ${riskPreview.proposed.planned_rr}` : ''}
+                                </div>
+                            </div>
+
+                            <div>
+                                <div style={{ color: 'var(--text-muted)' }}>Drawdown &amp; Tilt</div>
+                                <div style={{ fontWeight: 'bold', color: riskPreview.psychology.drawdown_usd > 0 ? '#ef4444' : 'var(--text-primary)' }}>
+                                    -${(riskPreview.psychology.drawdown_usd || 0).toFixed(2)} (-{(riskPreview.psychology.drawdown_pct || 0).toFixed(2)}%)
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                    Loss Streak: {riskPreview.psychology.consecutive_losses} · {riskPreview.psychology.current_session}
+                                </div>
+                            </div>
+                        </div>
+
+                        {Object.keys(riskPreview.violations || {}).length > 0 ? (
+                            <ul style={{ margin: '0.75rem 0 0 0', paddingLeft: '1.25rem', color: riskPreview.proposed?.is_blocked ? '#fca5a5' : '#fde047', fontSize: '0.8rem' }}>
+                                {Object.entries(riskPreview.violations).map(([k, msg]) => (
+                                    <li key={k}>{msg}</li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <div style={{ marginTop: '0.6rem', fontSize: '0.78rem', color: '#22c55e' }}>
+                                All active risk &amp; psychology guardrails passed.
+                            </div>
+                        )}
+                    </div>
+                )}
+
                 <div style={{ display: 'flex', gap: '1rem' }}>
                     <div style={{ flex: 1 }}>
                         <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>Tags (comma separated)</label>
@@ -215,16 +335,16 @@ export default function TradeForm() {
                 <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
                     <button
                         type="submit"
-                        disabled={filteredInstruments.length === 0}
+                        disabled={isSubmitDisabled}
                         style={{
                             background: 'var(--accent)',
                             color: 'var(--bg-color)',
                             padding: '0.75rem 1.5rem',
                             fontWeight: 'bold',
                             border: 'none',
-                            cursor: filteredInstruments.length === 0 ? 'not-allowed' : 'pointer',
+                            cursor: isSubmitDisabled ? 'not-allowed' : 'pointer',
                             borderRadius: '4px',
-                            opacity: filteredInstruments.length === 0 ? 0.6 : 1
+                            opacity: isSubmitDisabled ? 0.6 : 1
                         }}
                     >
                         {id ? 'Update Trade' : 'Log Trade'}

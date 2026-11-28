@@ -1,5 +1,5 @@
-
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import date
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import List, Optional, Dict, Any
@@ -7,11 +7,13 @@ from pydantic import BaseModel, Field, ValidationError, ConfigDict
 from app.database import get_db
 from app.models.strategy import Strategy, StrategyRule, StrategyDeposit
 from app.models.trade import Trade
-from app.schemas.strategy import StrategyCreate, StrategyOut, StrategyRuleCreate, StrategyRuleOut, StrategyDepositCreate, StrategyDepositOut
+from app.schemas.strategy import (
+    StrategyCreate, StrategyOut, StrategyRiskConfig,
+    StrategyRuleCreate, StrategyRuleOut, StrategyDepositCreate, StrategyDepositOut,
+)
 from app.api.deps import get_current_user
 from app.models.user import User
-from app.models.trade import Trade
-from app.services import trade_service
+from app.services import trade_service, risk_service, log_service
 from app.schemas.trade import TradeCreate
 
 router = APIRouter(prefix="/strategies", tags=["Strategies"])
@@ -54,8 +56,21 @@ def create_strategy(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    new_strategy = Strategy(**strategy_in.model_dump(), user_id=current_user.id)
+    strat_data = strategy_in.model_dump(exclude={"initial_deposit", "initial_deposit_date", "initial_deposit_note"})
+    new_strategy = Strategy(**strat_data, user_id=current_user.id)
     db.add(new_strategy)
+    db.flush()
+
+    if strategy_in.initial_deposit and strategy_in.initial_deposit > 0:
+        dep = StrategyDeposit(
+            strategy_id=new_strategy.id,
+            amount=strategy_in.initial_deposit,
+            kind="deposit",
+            date=strategy_in.initial_deposit_date or date.today(),
+            note=strategy_in.initial_deposit_note or "Initial strategy deposit",
+        )
+        db.add(dep)
+
     db.commit()
     db.refresh(new_strategy)
     return new_strategy
@@ -74,12 +89,79 @@ def update_strategy(
     if not strategy:
         raise HTTPException(status_code=404, detail="Strategy not found")
 
-    for key, value in strategy_in.model_dump().items():
+    # Preserve existing risk_config if the basic edit form didn't send it
+    update_fields = strategy_in.model_dump(
+        exclude_unset=True,
+        exclude={"initial_deposit", "initial_deposit_date", "initial_deposit_note"},
+    )
+    for key, value in update_fields.items():
         setattr(strategy, key, value)
 
     db.commit()
     db.refresh(strategy)
     return strategy
+
+
+@router.put("/{strategy_id}/risk-config", response_model=StrategyOut)
+def update_strategy_risk_config(
+    strategy_id: int,
+    config_in: StrategyRiskConfig,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    strategy = db.query(Strategy).filter(Strategy.id == strategy_id, Strategy.user_id == current_user.id).first()
+    if not strategy:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+
+    before_cfg = strategy.risk_config or {}
+    new_cfg = config_in.model_dump()
+    strategy.risk_config = new_cfg
+    db.flush()
+
+    log_service.write(
+        db,
+        action="strategy.update_risk_config",
+        user_id=current_user.id,
+        entity_type="strategy",
+        entity_id=strategy.id,
+        before=before_cfg,
+        after=new_cfg,
+    )
+    db.commit()
+    db.refresh(strategy)
+    return strategy
+
+
+@router.get("/{strategy_id}/risk-status")
+def get_strategy_risk_status(
+    strategy_id: int,
+    instrument_id: Optional[int] = Query(None),
+    direction: Optional[str] = Query(None),
+    entry_price: Optional[float] = Query(None),
+    stop_loss: Optional[float] = Query(None),
+    take_profit: Optional[float] = Query(None),
+    size: Optional[float] = Query(None),
+    exclude_trade_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    proposed = None
+    if any(v is not None for v in (instrument_id, direction, entry_price, stop_loss, take_profit, size)):
+        proposed = {
+            "instrument_id": instrument_id,
+            "direction": direction or "long",
+            "entry_price": entry_price,
+            "stop_loss": stop_loss,
+            "take_profit": take_profit,
+            "size": size,
+        }
+    return risk_service.get_strategy_risk_status(
+        db=db,
+        user_id=current_user.id,
+        strategy_id=strategy_id,
+        proposed=proposed,
+        exclude_trade_id=exclude_trade_id,
+    )
 
 
 # --- ADDED: Delete Strategy ---
@@ -180,7 +262,7 @@ def create_strategy_rule(
     db.commit()
     db.refresh(new_rule)
 
-    return new_rule  # <-- ADD THIS LINE
+    return new_rule
 
 
 # --- ADDED: Update Rule ---
@@ -348,7 +430,8 @@ def get_strategy_balance(
     # FIX FOR BUG 34: Removed Trade.status == 'closed'
     # to include P&L booked from open partial exits.
     realized_pnl = db.query(func.sum(Trade.pnl_realized)).filter(
-        Trade.strategy_id == strategy_id
+        Trade.strategy_id == strategy_id,
+        Trade.status != 'cancelled'
     ).scalar() or 0.0
 
     return {

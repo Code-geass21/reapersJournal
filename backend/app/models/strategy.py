@@ -16,6 +16,7 @@ class Strategy(Base):
     sip_frequency = Column(String(50))
     start_date = Column(Date)
     is_active = Column(Boolean, default=True)
+    risk_config = Column(JSONB, nullable=False, default=dict, server_default='{}')
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

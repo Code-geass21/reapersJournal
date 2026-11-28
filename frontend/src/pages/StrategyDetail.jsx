@@ -8,6 +8,39 @@ export default function StrategyDetail() {
     const [rules, setRules] = useState([]);
     const [deposits, setDeposits] = useState([]);
     const [balanceData, setBalanceData] = useState({ net_funding: 0, realized_pnl: 0, total_balance: 0 });
+    const [riskStatus, setRiskStatus] = useState(null);
+    const [isRiskOpen, setIsRiskOpen] = useState(true);
+    const [savingRisk, setSavingRisk] = useState(false);
+    const [riskForm, setRiskForm] = useState({
+        capital_base: 'current_balance',
+        enforcement_mode: 'warn',
+        max_risk_pct_per_trade: '',
+        max_risk_usd_per_trade: '',
+        requires_sl: false,
+        min_rr: '',
+        max_lot_size: '',
+        max_open_risk_pct: '',
+        max_open_risk_usd: '',
+        max_concurrent_trades: '',
+        max_open_lots: '',
+        max_open_trades_per_pair: '',
+        max_trades_per_day: '',
+        max_daily_loss_usd: '',
+        max_daily_loss_pct: '',
+        max_weekly_loss_usd: '',
+        max_weekly_loss_pct: '',
+        daily_profit_cap_usd: '',
+        daily_profit_cap_pct: '',
+        max_consecutive_losses: '',
+        cooldown_after_loss_mins: '',
+        allowed_sessions: [],
+        news_buffer_mins: '',
+        max_drawdown_pct: '',
+        max_drawdown_usd: ''
+    });
+
+    const SESSIONS = ['Tokyo', 'London', 'London_NY_Overlap', 'New_York', 'Sydney'];
+
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -30,11 +63,12 @@ export default function StrategyDetail() {
 
     const fetchData = async () => {
         try {
-            const [stratRes, rulesRes, depositsRes, balanceRes] = await Promise.all([
+            const [stratRes, rulesRes, depositsRes, balanceRes, riskRes] = await Promise.all([
                 api.get(`/strategies/`),
-                                                                                    api.get(`/strategies/${id}/rules`),
-                                                                                    api.get(`/strategies/${id}/deposits`),
-                                                                                    api.get(`/strategies/${id}/balance`)
+                                                                                             api.get(`/strategies/${id}/rules`),
+                                                                                             api.get(`/strategies/${id}/deposits`),
+                                                                                             api.get(`/strategies/${id}/balance`),
+                                                                                             api.get(`/strategies/${id}/risk-status`)
             ]);
 
             const foundStrategy = stratRes.data.find(s => s.id === parseInt(id));
@@ -44,6 +78,37 @@ export default function StrategyDetail() {
             setRules(rulesRes.data);
             setDeposits(depositsRes.data);
             setBalanceData(balanceRes.data);
+            setRiskStatus(riskRes.data);
+
+            const rc = foundStrategy.risk_config || {};
+            const strVal = (v) => (v === null || v === undefined ? '' : String(v));
+            setRiskForm({
+                capital_base: rc.capital_base || 'current_balance',
+                enforcement_mode: rc.enforcement_mode || 'warn',
+                max_risk_pct_per_trade: strVal(rc.max_risk_pct_per_trade),
+                        max_risk_usd_per_trade: strVal(rc.max_risk_usd_per_trade),
+                        requires_sl: Boolean(rc.requires_sl),
+                        min_rr: strVal(rc.min_rr),
+                        max_lot_size: strVal(rc.max_lot_size),
+                        max_open_risk_pct: strVal(rc.max_open_risk_pct),
+                        max_open_risk_usd: strVal(rc.max_open_risk_usd),
+                        max_concurrent_trades: strVal(rc.max_concurrent_trades),
+                        max_open_lots: strVal(rc.max_open_lots),
+                        max_open_trades_per_pair: strVal(rc.max_open_trades_per_pair),
+                        max_trades_per_day: strVal(rc.max_trades_per_day),
+                        max_daily_loss_usd: strVal(rc.max_daily_loss_usd),
+                        max_daily_loss_pct: strVal(rc.max_daily_loss_pct),
+                        max_weekly_loss_usd: strVal(rc.max_weekly_loss_usd),
+                        max_weekly_loss_pct: strVal(rc.max_weekly_loss_pct),
+                        daily_profit_cap_usd: strVal(rc.daily_profit_cap_usd),
+                        daily_profit_cap_pct: strVal(rc.daily_profit_cap_pct),
+                        max_consecutive_losses: strVal(rc.max_consecutive_losses),
+                        cooldown_after_loss_mins: strVal(rc.cooldown_after_loss_mins),
+                        allowed_sessions: Array.isArray(rc.allowed_sessions) ? rc.allowed_sessions : [],
+                        news_buffer_mins: strVal(rc.news_buffer_mins),
+                        max_drawdown_pct: strVal(rc.max_drawdown_pct),
+                        max_drawdown_usd: strVal(rc.max_drawdown_usd),
+            });
         } catch (err) {
             setError('Failed to load strategy details.');
         } finally {
@@ -133,6 +198,76 @@ export default function StrategyDetail() {
         }
     };
 
+    const handleSaveRiskConfig = async (e) => {
+        e.preventDefault();
+        setSavingRisk(true);
+        const toFloat = (v) => (v === '' || v === null || v === undefined ? null : parseFloat(v));
+        const toInt = (v) => (v === '' || v === null || v === undefined ? null : parseInt(v, 10));
+        try {
+            const payload = {
+                capital_base: riskForm.capital_base,
+                enforcement_mode: riskForm.enforcement_mode,
+                max_risk_pct_per_trade: toFloat(riskForm.max_risk_pct_per_trade),
+                max_risk_usd_per_trade: toFloat(riskForm.max_risk_usd_per_trade),
+                requires_sl: Boolean(riskForm.requires_sl),
+                min_rr: toFloat(riskForm.min_rr),
+                max_lot_size: toFloat(riskForm.max_lot_size),
+                max_open_risk_pct: toFloat(riskForm.max_open_risk_pct),
+                max_open_risk_usd: toFloat(riskForm.max_open_risk_usd),
+                max_concurrent_trades: toInt(riskForm.max_concurrent_trades),
+                max_open_lots: toFloat(riskForm.max_open_lots),
+                max_open_trades_per_pair: toInt(riskForm.max_open_trades_per_pair),
+                max_trades_per_day: toInt(riskForm.max_trades_per_day),
+                max_daily_loss_usd: toFloat(riskForm.max_daily_loss_usd),
+                max_daily_loss_pct: toFloat(riskForm.max_daily_loss_pct),
+                max_weekly_loss_usd: toFloat(riskForm.max_weekly_loss_usd),
+                max_weekly_loss_pct: toFloat(riskForm.max_weekly_loss_pct),
+                daily_profit_cap_usd: toFloat(riskForm.daily_profit_cap_usd),
+                daily_profit_cap_pct: toFloat(riskForm.daily_profit_cap_pct),
+                max_consecutive_losses: toInt(riskForm.max_consecutive_losses),
+                cooldown_after_loss_mins: toInt(riskForm.cooldown_after_loss_mins),
+                allowed_sessions: riskForm.allowed_sessions,
+                news_buffer_mins: toInt(riskForm.news_buffer_mins),
+                max_drawdown_pct: toFloat(riskForm.max_drawdown_pct),
+                max_drawdown_usd: toFloat(riskForm.max_drawdown_usd),
+            };
+            await api.put(`/strategies/${id}/risk-config`, payload);
+            await fetchData();
+            alert('Risk & psychology guardrails saved.');
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to save risk guardrails');
+        } finally {
+            setSavingRisk(false);
+        }
+    };
+
+    const toggleSession = (sess) => {
+        setRiskForm(prev => ({
+            ...prev,
+            allowed_sessions: prev.allowed_sessions.includes(sess)
+            ? prev.allowed_sessions.filter(s => s !== sess)
+            : [...prev.allowed_sessions, sess]
+        }));
+    };
+
+    const activeCapitalBase = riskForm.capital_base === 'net_funding'
+    ? (balanceData?.net_funding || 0)
+    : (balanceData?.total_balance || 0);
+
+    const fmtUsd = (v) => (v === null || v === undefined ? '—' : `$${Number(v).toFixed(2)}`);
+    const fmtPct = (v) => (v === null || v === undefined ? '—' : `${Number(v).toFixed(2)}%`);
+    const fmtDual = (usd, pct) => `${fmtUsd(usd)} (${fmtPct(pct)})`;
+    const pctToUsdHint = (pctStr) => {
+        const p = parseFloat(pctStr);
+        if (isNaN(p) || activeCapitalBase <= 0) return null;
+        return `≈ $${((activeCapitalBase * p) / 100).toFixed(2)} of $${activeCapitalBase.toFixed(2)}`;
+    };
+    const usdToPctHint = (usdStr) => {
+        const u = parseFloat(usdStr);
+        if (isNaN(u) || activeCapitalBase <= 0) return null;
+        return `≈ ${((u / activeCapitalBase) * 100).toFixed(2)}% of $${activeCapitalBase.toFixed(2)}`;
+    };
+
     if (loading) return <div style={{ padding: '2rem' }}>Loading...</div>;
     if (error) return <div style={{ padding: '2rem', color: '#ef4444' }}>{error}</div>;
 
@@ -157,6 +292,254 @@ export default function StrategyDetail() {
         Realized P&L: <span style={{color: balanceData.realized_pnl >= 0 ? '#22c55e' : '#ef4444'}}>${balanceData.realized_pnl.toFixed(2)}</span>
         </div>
         </div>
+        </div>
+
+        {/* Live Risk & Exposure Snapshot ($ and %) */}
+        {riskStatus && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem', marginBottom: '1.5rem' }}>
+            <div style={{ background: 'var(--bg-panel)', padding: '0.9rem 1rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Live Open Exposure</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 'bold', color: 'var(--accent)', marginTop: '0.2rem' }}>
+            {fmtDual(riskStatus.exposure.open_risk_usd, riskStatus.exposure.open_risk_pct)}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            {riskStatus.exposure.open_trades_count} open · {riskStatus.exposure.open_lots_total} lots
+            </div>
+            </div>
+            <div style={{ background: 'var(--bg-panel)', padding: '0.9rem 1rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Today (IST) Loss / P&amp;L</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 'bold', color: riskStatus.daily.loss_usd > 0 ? '#ef4444' : '#22c55e', marginTop: '0.2rem' }}>
+            {riskStatus.daily.loss_usd > 0
+                ? `-${fmtDual(riskStatus.daily.loss_usd, riskStatus.daily.loss_pct)}`
+                : `+${fmtDual(riskStatus.daily.profit_usd, riskStatus.daily.profit_pct)}`}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                Trades today: {riskStatus.daily.trades_today}{riskStatus.risk_config.max_trades_per_day ? ` / ${riskStatus.risk_config.max_trades_per_day}` : ''}
+                </div>
+                </div>
+                <div style={{ background: 'var(--bg-panel)', padding: '0.9rem 1rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Peak Drawdown</div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 'bold', color: riskStatus.psychology.drawdown_usd > 0 ? '#ef4444' : 'var(--text-primary)', marginTop: '0.2rem' }}>
+                -{fmtDual(riskStatus.psychology.drawdown_usd, riskStatus.psychology.drawdown_pct)}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                Peak: {fmtUsd(riskStatus.capital.peak_balance_usd)}
+                </div>
+                </div>
+                <div style={{ background: 'var(--bg-panel)', padding: '0.9rem 1rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Psychology Status</div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 'bold', color: riskStatus.psychology.cooldown_remaining_mins > 0 ? '#eab308' : 'var(--text-primary)', marginTop: '0.2rem' }}>
+                {riskStatus.psychology.consecutive_losses} Loss Streak
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                Session: {riskStatus.psychology.current_session}
+                {riskStatus.psychology.cooldown_remaining_mins > 0 ? ` · Cooldown ${riskStatus.psychology.cooldown_remaining_mins}m` : ''}
+                </div>
+                </div>
+                </div>
+        )}
+
+        {/* Editable Risk & Psychology Guardrails Panel */}
+        <div style={{ background: 'var(--bg-panel)', padding: '1.25rem 1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid var(--border-color)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+        <h3 style={{ margin: 0, color: 'var(--accent)' }}>Risk &amp; Psychology Guardrails</h3>
+        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+        Leave any field blank to disable that limit. All % and $ values auto-calculate off your selected capital base ({fmtUsd(activeCapitalBase)}).
+        </div>
+        </div>
+        <button
+        type="button"
+        onClick={() => setIsRiskOpen(!isRiskOpen)}
+        style={{ background: 'var(--border-color)', color: 'var(--text-primary)', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: 'pointer' }}
+        >
+        {isRiskOpen ? 'Collapse' : 'Edit Guardrails'}
+        </button>
+        </div>
+
+        {isRiskOpen && (
+            <form onSubmit={handleSaveRiskConfig} style={{ marginTop: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            {/* Mode & Capital Base Toggles */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', padding: '0.9rem', background: 'var(--bg-color)', borderRadius: '6px' }}>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Capital Base for % Risk</label>
+            <select
+            value={riskForm.capital_base}
+            onChange={e => setRiskForm({ ...riskForm, capital_base: e.target.value })}
+            style={{ width: '100%', padding: '0.5rem', background: 'var(--bg-panel)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }}
+            >
+            <option value="current_balance">Current Strategy Balance (${(balanceData?.total_balance || 0).toFixed(2)})</option>
+            <option value="net_funding">Net Deposited Capital (${(balanceData?.net_funding || 0).toFixed(2)})</option>
+            </select>
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Enforcement Mode</label>
+            <select
+            value={riskForm.enforcement_mode}
+            onChange={e => setRiskForm({ ...riskForm, enforcement_mode: e.target.value })}
+            style={{ width: '100%', padding: '0.5rem', background: 'var(--bg-panel)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }}
+            >
+            <option value="warn">Soft Warning (Log Violations &amp; Alert)</option>
+            <option value="block">Hard Block (Reject Breaching Trades)</option>
+            </select>
+            </div>
+            </div>
+
+            {/* 1. Per-Trade Risk */}
+            <div>
+            <h4 style={{ margin: '0 0 0.6rem 0', fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>1. Per-Trade Risk</h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Risk / Trade (%)</label>
+            <input type="number" step="0.01" min="0.01" max="100" value={riskForm.max_risk_pct_per_trade} onChange={e => setRiskForm({ ...riskForm, max_risk_pct_per_trade: e.target.value })} placeholder="e.g. 1.0" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {pctToUsdHint(riskForm.max_risk_pct_per_trade) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{pctToUsdHint(riskForm.max_risk_pct_per_trade)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Risk / Trade ($)</label>
+            <input type="number" step="0.01" min="0.01" value={riskForm.max_risk_usd_per_trade} onChange={e => setRiskForm({ ...riskForm, max_risk_usd_per_trade: e.target.value })} placeholder="e.g. 100" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {usdToPctHint(riskForm.max_risk_usd_per_trade) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{usdToPctHint(riskForm.max_risk_usd_per_trade)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Min Planned R:R</label>
+            <input type="number" step="0.1" min="0.1" value={riskForm.min_rr} onChange={e => setRiskForm({ ...riskForm, min_rr: e.target.value })} placeholder="e.g. 2.0" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Lot Size</label>
+            <input type="number" step="0.01" min="0.01" value={riskForm.max_lot_size} onChange={e => setRiskForm({ ...riskForm, max_lot_size: e.target.value })} placeholder="e.g. 1.0" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.82rem', color: 'var(--text-primary)', paddingTop: '1.1rem', cursor: 'pointer' }}>
+            <input type="checkbox" checked={riskForm.requires_sl} onChange={e => setRiskForm({ ...riskForm, requires_sl: e.target.checked })} />
+            Require Stop Loss
+            </label>
+            </div>
+            </div>
+
+            {/* 2. Live Market Exposure */}
+            <div>
+            <h4 style={{ margin: '0 0 0.6rem 0', fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>2. Total Market Exposure</h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Open Risk (%)</label>
+            <input type="number" step="0.01" min="0.01" max="100" value={riskForm.max_open_risk_pct} onChange={e => setRiskForm({ ...riskForm, max_open_risk_pct: e.target.value })} placeholder="e.g. 3.0" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {pctToUsdHint(riskForm.max_open_risk_pct) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{pctToUsdHint(riskForm.max_open_risk_pct)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Open Risk ($)</label>
+            <input type="number" step="0.01" min="0.01" value={riskForm.max_open_risk_usd} onChange={e => setRiskForm({ ...riskForm, max_open_risk_usd: e.target.value })} placeholder="e.g. 300" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {usdToPctHint(riskForm.max_open_risk_usd) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{usdToPctHint(riskForm.max_open_risk_usd)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Concurrent Trades</label>
+            <input type="number" min="1" value={riskForm.max_concurrent_trades} onChange={e => setRiskForm({ ...riskForm, max_concurrent_trades: e.target.value })} placeholder="e.g. 3" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Total Open Lots</label>
+            <input type="number" step="0.01" min="0.01" value={riskForm.max_open_lots} onChange={e => setRiskForm({ ...riskForm, max_open_lots: e.target.value })} placeholder="e.g. 2.5" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Open Trades / Pair</label>
+            <input type="number" min="1" value={riskForm.max_open_trades_per_pair} onChange={e => setRiskForm({ ...riskForm, max_open_trades_per_pair: e.target.value })} placeholder="e.g. 1" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            </div>
+            </div>
+
+            {/* 3. Overtrading & Daily / Weekly Limits */}
+            <div>
+            <h4 style={{ margin: '0 0 0.6rem 0', fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>3. Daily &amp; Weekly Limits (IST)</h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Trades / Day</label>
+            <input type="number" min="1" value={riskForm.max_trades_per_day} onChange={e => setRiskForm({ ...riskForm, max_trades_per_day: e.target.value })} placeholder="e.g. 3" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Daily Loss ($)</label>
+            <input type="number" step="0.01" min="0.01" value={riskForm.max_daily_loss_usd} onChange={e => setRiskForm({ ...riskForm, max_daily_loss_usd: e.target.value })} placeholder="e.g. 300" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {usdToPctHint(riskForm.max_daily_loss_usd) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{usdToPctHint(riskForm.max_daily_loss_usd)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Daily Loss (%)</label>
+            <input type="number" step="0.01" min="0.01" max="100" value={riskForm.max_daily_loss_pct} onChange={e => setRiskForm({ ...riskForm, max_daily_loss_pct: e.target.value })} placeholder="e.g. 3.0" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {pctToUsdHint(riskForm.max_daily_loss_pct) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{pctToUsdHint(riskForm.max_daily_loss_pct)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Weekly Loss ($)</label>
+            <input type="number" step="0.01" min="0.01" value={riskForm.max_weekly_loss_usd} onChange={e => setRiskForm({ ...riskForm, max_weekly_loss_usd: e.target.value })} placeholder="e.g. 600" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {usdToPctHint(riskForm.max_weekly_loss_usd) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{usdToPctHint(riskForm.max_weekly_loss_usd)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Weekly Loss (%)</label>
+            <input type="number" step="0.01" min="0.01" max="100" value={riskForm.max_weekly_loss_pct} onChange={e => setRiskForm({ ...riskForm, max_weekly_loss_pct: e.target.value })} placeholder="e.g. 6.0" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {pctToUsdHint(riskForm.max_weekly_loss_pct) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{pctToUsdHint(riskForm.max_weekly_loss_pct)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Daily Profit Walk-Away ($)</label>
+            <input type="number" step="0.01" min="0.01" value={riskForm.daily_profit_cap_usd} onChange={e => setRiskForm({ ...riskForm, daily_profit_cap_usd: e.target.value })} placeholder="e.g. 500" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {usdToPctHint(riskForm.daily_profit_cap_usd) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{usdToPctHint(riskForm.daily_profit_cap_usd)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Daily Profit Walk-Away (%)</label>
+            <input type="number" step="0.01" min="0.01" max="100" value={riskForm.daily_profit_cap_pct} onChange={e => setRiskForm({ ...riskForm, daily_profit_cap_pct: e.target.value })} placeholder="e.g. 5.0" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {pctToUsdHint(riskForm.daily_profit_cap_pct) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{pctToUsdHint(riskForm.daily_profit_cap_pct)}</div>}
+            </div>
+            </div>
+            </div>
+
+            {/* 4. Psychology & Anti-Tilt */}
+            <div>
+            <h4 style={{ margin: '0 0 0.6rem 0', fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>4. Psychology &amp; Anti-Tilt</h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Consecutive Losses</label>
+            <input type="number" min="1" value={riskForm.max_consecutive_losses} onChange={e => setRiskForm({ ...riskForm, max_consecutive_losses: e.target.value })} placeholder="e.g. 3" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Post-Loss Cooldown (Mins)</label>
+            <input type="number" min="1" value={riskForm.cooldown_after_loss_mins} onChange={e => setRiskForm({ ...riskForm, cooldown_after_loss_mins: e.target.value })} placeholder="e.g. 60" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>High-Impact News Buffer (Mins)</label>
+            <input type="number" min="1" value={riskForm.news_buffer_mins} onChange={e => setRiskForm({ ...riskForm, news_buffer_mins: e.target.value })} placeholder="e.g. 30" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Drawdown (%)</label>
+            <input type="number" step="0.01" min="0.01" max="100" value={riskForm.max_drawdown_pct} onChange={e => setRiskForm({ ...riskForm, max_drawdown_pct: e.target.value })} placeholder="e.g. 10.0" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {pctToUsdHint(riskForm.max_drawdown_pct) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{pctToUsdHint(riskForm.max_drawdown_pct)}</div>}
+            </div>
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Max Drawdown ($)</label>
+            <input type="number" step="0.01" min="0.01" value={riskForm.max_drawdown_usd} onChange={e => setRiskForm({ ...riskForm, max_drawdown_usd: e.target.value })} placeholder="e.g. 1000" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px' }} />
+            {usdToPctHint(riskForm.max_drawdown_usd) && <div style={{ fontSize: '0.7rem', color: 'var(--accent)', marginTop: '2px' }}>{usdToPctHint(riskForm.max_drawdown_usd)}</div>}
+            </div>
+            </div>
+
+            <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.35rem' }}>
+            Allowed Forex Sessions (leave all unchecked to allow 24/5)
+            </label>
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+            {SESSIONS.map(sess => (
+                <label key={sess} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', padding: '0.3rem 0.6rem', background: 'var(--bg-color)', borderRadius: '4px', border: '1px solid var(--border-color)', cursor: 'pointer' }}>
+                <input
+                type="checkbox"
+                checked={riskForm.allowed_sessions.includes(sess)}
+                onChange={() => toggleSession(sess)}
+                />
+                {sess.replace(/_/g, ' ')}
+                </label>
+            ))}
+            </div>
+            </div>
+            </div>
+
+            <button
+            type="submit"
+            disabled={savingRisk}
+            style={{ background: 'var(--accent)', color: '#0f172a', padding: '0.65rem 1.25rem', fontWeight: 'bold', border: 'none', borderRadius: '4px', cursor: 'pointer', width: 'fit-content' }}
+            >
+            {savingRisk ? 'Saving...' : 'Save Risk & Psychology Guardrails'}
+            </button>
+            </form>
+        )}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>

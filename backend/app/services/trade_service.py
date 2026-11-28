@@ -7,7 +7,7 @@ from app.models.trade import Trade, TradeConditionCheck, TradeExecution
 from app.models.instrument import Instrument
 from app.models.strategy import Strategy, StrategyRule
 from app.schemas.trade import TradeCreate, TradeUpdate, TradeExecutionCreate
-from app.services import pnl_service, log_service, alert_service
+from app.services import pnl_service, log_service, alert_service, risk_service
 from app.utils.trading_math import calculate_quote_pnl
 
 
@@ -136,9 +136,9 @@ def _freeze_legacy_rates(db: Session, trade: Trade, instrument: Instrument):
 def _pnl_for_exit(db: Session, trade: Trade, instrument: Instrument, exit_price, size):
     """
     FIX FOR BUGS 88 & 102: one place for the FX fallback chain. Returns (pnl_data, rate_source).
-    1. fresh live rate            -> 'live'
-    2. last rate stored on trade  -> 'trade_last'
-    3. any cached rate, stale ok  -> 'stale' (written to app_logs as WARNING)
+1. fresh live rate            -> 'live'
+2. last rate stored on trade  -> 'trade_last'
+3. any cached rate, stale ok  -> 'stale' (written to app_logs as WARNING)
     """
     inst_dict = {"contract_size": instrument.contract_size, "pip_size": instrument.pip_size, "quote_ccy": instrument.quote_ccy}
     kw = dict(db=db, direction=trade.direction, entry_price=float(trade.entry_price),
@@ -213,6 +213,27 @@ def create_trade(db: Session, user_id: int, trade_in: TradeCreate) -> Trade:
     new_trade = Trade(**trade_data, user_id=user_id)
 
     violations = _evaluate_rule_violations(db, trade_in.strategy_id, trade_in)
+
+    risk_violations, enforcement_mode = risk_service.evaluate_trade_risk(
+        db=db,
+        user_id=user_id,
+        strategy_id=trade_in.strategy_id,
+        trade_payload={
+            "instrument_id": trade_in.instrument_id,
+            "direction": trade_in.direction,
+            "entry_price": trade_in.entry_price,
+            "stop_loss": trade_in.stop_loss,
+            "take_profit": trade_in.take_profit,
+            "size": trade_in.size,
+        },
+    )
+    if enforcement_mode == "block" and risk_violations:
+        raise HTTPException(
+            status_code=400,
+            detail="Blocked by strategy risk guardrails: " + " | ".join(risk_violations.values()),
+        )
+
+    violations.update(risk_violations)
     new_trade.rule_violations = violations
 
     db.add(new_trade)

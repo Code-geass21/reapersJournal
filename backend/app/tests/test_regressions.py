@@ -379,3 +379,93 @@ def test_analytics_export_bundle_all_and_single_strategy(client, db, test_user_d
     # 4. Non-existent / unauthorized strategy returns 404
     res_404 = client.get("/api/export/analytics?strategy_id=9999999", headers=d["headers"])
     assert res_404.status_code == 404
+
+
+# ---------------- Strategy Risk & Psychology Guardrails ($ and %) ----------------
+def test_strategy_risk_guardrails_dual_units_warn_and_block(client, db, test_user_data):
+    d = test_user_data
+    iid = d["instrument_id"]  # pip_size=0.0001, contract_size=100000, quote_ccy=USD
+
+    # 1. Create strategy with initial $10,000 deposit
+    s_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "Guardrails Test Strategy",
+        "market": "FOREX",
+        "funding_mode": "non_systematic",
+        "initial_deposit": 10000.0,
+        "initial_deposit_date": "2026-01-01",
+    })
+    assert s_res.status_code == 200, s_res.text
+    sid = s_res.json()["id"]
+
+    # 2. Configure risk guardrails in WARN mode
+    cfg_res = client.put(f"/api/strategies/{sid}/risk-config", headers=d["headers"], json={
+        "capital_base": "current_balance",
+        "enforcement_mode": "warn",
+        "requires_sl": True,
+        "max_risk_pct_per_trade": 1.0,      # $100 on $10,000
+        "max_risk_usd_per_trade": 150.0,    # 1.5% on $10,000
+        "max_open_risk_pct": 2.0,           # $200 on $10,000
+        "max_trades_per_day": 2,
+        "max_daily_loss_usd": 200.0,
+        "max_daily_loss_pct": 2.0,
+        "max_consecutive_losses": 2,
+    })
+    assert cfg_res.status_code == 200, cfg_res.text
+
+    # 3. Preview a trade risking $250 (2.50%) -> verify both $ and % returned + suggested max lots
+    # 0.0050 (50 pips) * 100000 * 0.50 lots = $250 risk; max $100 risk => 0.20 lots
+    prev = client.get(
+        f"/api/strategies/{sid}/risk-status",
+        headers=d["headers"],
+        params={
+            "instrument_id": iid, "direction": "long",
+            "entry_price": 1.1000, "stop_loss": 1.0950, "take_profit": 1.1100, "size": 0.50
+        },
+    )
+    assert prev.status_code == 200, prev.text
+    pdata = prev.json()
+    assert pdata["capital"]["capital_base_usd"] == 10000.0
+    assert pdata["proposed"]["risk_usd"] == 250.0
+    assert pdata["proposed"]["risk_pct"] == 2.5
+    assert pdata["proposed"]["suggested_max_lots"] == 0.2
+    assert pdata["limits_resolved"]["max_risk_per_trade"]["effective_usd"] == 100.0
+    assert pdata["limits_resolved"]["max_risk_per_trade"]["effective_pct"] == 1.0
+    assert "guard_max_risk_pct" in pdata["violations"]
+    assert "$250.00 (2.50%)" in pdata["violations"]["guard_max_risk_pct"]
+
+    # 4. In WARN mode, trade still saves and records the $ + % violation
+    t_warn = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0950, "size": 0.50
+    })
+    assert t_warn.status_code == 200, t_warn.text
+    assert "guard_max_risk_pct" in t_warn.json()["rule_violations"]
+    t_warn_id = t_warn.json()["id"]
+
+    # 5. Switch to HARD BLOCK mode
+    cfg_block = client.put(f"/api/strategies/{sid}/risk-config", headers=d["headers"], json={
+        **cfg_res.json()["risk_config"],
+        "enforcement_mode": "block",
+    })
+    assert cfg_block.status_code == 200, cfg_block.text
+
+    # 6. Oversized trade is now blocked (400) by both per-trade risk and open market exposure
+    t_blk = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0950, "size": 0.30
+    })
+    assert t_blk.status_code == 400, t_blk.text
+    assert "blocked by strategy risk guardrails" in t_blk.json()["detail"].lower()
+
+    # 7. Close t_warn at a $250 loss -> triggers max daily loss ($200 / 2%) and blocks even a tiny 0.05 lot trade
+    c_res = client.put(f"/api/trades/{t_warn_id}", headers=d["headers"], json={
+        "direction": "long", "status": "closed", "exit_price": 1.0950
+    })
+    assert c_res.status_code == 200, c_res.text
+
+    t_daily_blk = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0990, "size": 0.05
+    })
+    assert t_daily_blk.status_code == 400, t_daily_blk.text
+    assert "daily loss" in t_daily_blk.json()["detail"].lower()

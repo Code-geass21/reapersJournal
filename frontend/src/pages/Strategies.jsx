@@ -16,6 +16,7 @@ export default function Strategies() {
         funding_mode: 'non_systematic',
         sip_amount: '',
         sip_frequency: 'monthly',
+        initial_deposit: '',
     });
 
     const fetchStrategies = async () => {
@@ -36,7 +37,7 @@ export default function Strategies() {
     const resetForm = () => {
         setIsFormOpen(false);
         setEditingId(null);
-        setFormState({ name: '', description: '', market: 'FOREX', funding_mode: 'non_systematic', sip_amount: '', sip_frequency: 'monthly' });
+        setFormState({ name: '', description: '', market: 'FOREX', funding_mode: 'non_systematic', sip_amount: '', sip_frequency: 'monthly', initial_deposit: '' });
     }
 
     const handleEditClick = (strategy) => {
@@ -47,6 +48,7 @@ export default function Strategies() {
             funding_mode: strategy.funding_mode,
             sip_amount: strategy.sip_amount || '',
             sip_frequency: strategy.sip_frequency || 'monthly',
+            initial_deposit: '',
         });
         setEditingId(strategy.id);
         setIsFormOpen(true);
@@ -57,6 +59,11 @@ export default function Strategies() {
         try {
             const payload = { ...formState };
             if (!payload.sip_amount) payload.sip_amount = null;
+            if (!editingId && payload.initial_deposit) {
+                payload.initial_deposit = parseFloat(payload.initial_deposit);
+            } else {
+                delete payload.initial_deposit;
+            }
 
             if (editingId) {
                 await api.put(`/strategies/${editingId}`, payload);
@@ -157,6 +164,23 @@ export default function Strategies() {
                 </div>
             )}
 
+            {!editingId && (
+                <div>
+                <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>
+                Initial Deposit (USD, optional)
+                </label>
+                <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                placeholder="e.g., 10000"
+                value={formState.initial_deposit}
+                onChange={e => setFormState({ ...formState, initial_deposit: e.target.value })}
+                style={{ width: '100%', padding: '0.5rem' }}
+                />
+                </div>
+            )}
+
             <button type="submit" style={{ background: 'var(--accent)', color: 'var(--bg-color)', padding: '0.5rem', fontWeight: 'bold', border: 'none', cursor: 'pointer', marginTop: '0.5rem', borderRadius: '4px' }}>
             {editingId ? 'Update Strategy' : 'Save Strategy'}
             </button>
@@ -189,6 +213,13 @@ export default function Strategies() {
                 <span><strong>Mode:</strong> {s.funding_mode === 'systematic' ? 'Systematic SIP' : 'Manual'}</span>
                 {s.funding_mode === 'systematic' && s.sip_amount && (
                     <span><strong>SIP:</strong> {s.sip_amount} ({s.sip_frequency})</span>
+                )}
+                {s.risk_config && (s.risk_config.max_risk_pct_per_trade || s.risk_config.max_risk_usd_per_trade || s.risk_config.max_daily_loss_usd || s.risk_config.max_daily_loss_pct) && (
+                    <span style={{ color: s.risk_config.enforcement_mode === 'block' ? '#ef4444' : '#eab308', fontWeight: 'bold' }}>
+                    Guardrails: {s.risk_config.enforcement_mode === 'block' ? 'HARD BLOCK' : 'WARN'}
+                    {s.risk_config.max_risk_pct_per_trade ? ` · ${s.risk_config.max_risk_pct_per_trade}%/trade` : ''}
+                    {s.risk_config.max_risk_usd_per_trade ? ` · $${s.risk_config.max_risk_usd_per_trade}/trade` : ''}
+                    </span>
                 )}
                 </div>
                 </div>
