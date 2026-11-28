@@ -161,3 +161,85 @@ def test_instrument_change_blocked_after_partial_exit(client, db, test_user_data
                      json={"direction": "long", "instrument_id": d["instrument_id"]})
     assert res.status_code == 400, res.text
     assert "partial exits" in res.json()["detail"]
+
+
+# ---------------- Manual instruments: delete / archive / reactivate ----------------
+def test_instrument_delete_archive_and_reactivate(client, db, test_user_data):
+    import uuid
+    from app.models.user import User
+    from app.utils.security import get_password_hash, create_access_token
+
+    d = test_user_data
+    tag = uuid.uuid4().hex[:6].upper()
+    admin = User(
+        username=f"adm_{tag.lower()}",
+        email=f"adm_{tag.lower()}@example.com",
+        password_hash=get_password_hash("adminpass"),
+        role="admin"
+    )
+    db.add(admin)
+    db.commit()
+    admin_headers = {"Authorization": f"Bearer {create_access_token({'sub': admin.username, 'role': 'admin'})}"}
+
+    try:
+        # 1. Admin creates a fresh pair; non-admin cannot delete it
+        sym_unused = f"U{tag}/USD"
+        r1 = client.post("/api/instruments/", headers=admin_headers, json={
+            "symbol": sym_unused, "provider_symbol": f"U{tag}USD=X",
+            "market_code": "FOREX", "pip_size": 0.0001, "contract_size": 100000, "quote_ccy": "USD"
+        })
+        assert r1.status_code == 200, r1.text
+        unused_id = r1.json()["id"]
+
+        r_forbid = client.delete(f"/api/instruments/{unused_id}", headers=d["headers"])
+        assert r_forbid.status_code == 403
+
+        # 2. Unused pair is hard-deleted
+        r_del = client.delete(f"/api/instruments/{unused_id}", headers=admin_headers)
+        assert r_del.status_code == 200 and r_del.json()["action"] == "deleted"
+        assert db.execute(text("SELECT count(*) FROM instruments WHERE id=:i"), {"i": unused_id}).scalar() == 0
+
+        # 3. Pair referenced by a trade is soft-archived, hidden by default, visible with include_inactive=true
+        sym_used = f"A{tag}/USD"
+        r2 = client.post("/api/instruments/", headers=admin_headers, json={
+            "symbol": sym_used, "provider_symbol": f"A{tag}USD=X",
+            "market_code": "FOREX", "pip_size": 0.0001, "contract_size": 100000, "quote_ccy": "USD"
+        })
+        used_id = r2.json()["id"]
+
+        t = client.post("/api/trades/", headers=d["headers"], json={
+            "strategy_id": d["strategy_id"], "instrument_id": used_id,
+            "direction": "long", "entry_price": 1.1000, "size": 1.0
+        })
+        assert t.status_code == 200, t.text
+        tid = t.json()["id"]
+
+        r_arch = client.delete(f"/api/instruments/{used_id}", headers=admin_headers)
+        assert r_arch.status_code == 200 and r_arch.json()["action"] == "archived"
+
+        active_ids = [i["id"] for i in client.get("/api/instruments/", headers=d["headers"]).json()]
+        all_ids = [i["id"] for i in client.get("/api/instruments/?include_inactive=true", headers=d["headers"]).json()]
+        assert used_id not in active_ids
+        assert used_id in all_ids
+
+        # 4. New trades against archived instrument are blocked
+        t_blocked = client.post("/api/trades/", headers=d["headers"], json={
+            "strategy_id": d["strategy_id"], "instrument_id": used_id,
+            "direction": "long", "entry_price": 1.1000, "size": 1.0
+        })
+        assert t_blocked.status_code == 400
+
+        # 5. Re-adding the same symbol reactivates it cleanly
+        r_readd = client.post("/api/instruments/", headers=admin_headers, json={
+            "symbol": sym_used, "provider_symbol": f"A{tag}USD=X",
+            "market_code": "FOREX", "pip_size": 0.0001, "contract_size": 100000, "quote_ccy": "USD"
+        })
+        assert r_readd.status_code == 200 and r_readd.json()["id"] == used_id and r_readd.json()["is_active"] is True
+
+        db.execute(text("DELETE FROM trades WHERE id=:t"), {"t": tid})
+        db.execute(text("DELETE FROM instruments WHERE id=:i"), {"i": used_id})
+        db.commit()
+    finally:
+        db.rollback()
+        db.execute(text("DELETE FROM users WHERE id=:u"), {"u": admin.id})
+        db.commit()
