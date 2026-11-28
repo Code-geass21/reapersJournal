@@ -121,3 +121,32 @@ export const exportTradesToPDF = async (strategyId = null) => {
         alert("Failed to export PDF.");
     }
 };
+
+
+export const downloadAnalyticsBundle = async ({ strategyId = '', startDate = '', endDate = '' } = {}) => {
+    const params = {};
+    if (strategyId) params.strategy_id = strategyId;
+    if (startDate) params.start_date = startDate;
+    if (endDate) params.end_date = endDate;
+
+    const response = await api.get('/export/analytics', {
+        params,
+        responseType: 'blob'
+    });
+
+    let filename = 'reapers_analytics_bundle.zip';
+    const disposition = response.headers['content-disposition'];
+    if (disposition) {
+        const match = disposition.match(/filename="?([^"]+)"?/i);
+        if (match && match[1]) filename = match[1];
+    }
+
+    const blobUrl = window.URL.createObjectURL(new Blob([response.data], { type: 'application/zip' }));
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(blobUrl);
+};

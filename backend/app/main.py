@@ -28,6 +28,7 @@ from app.api.logs import router as logs_router
 from app.api.help import router as help_router
 from app.api.users import router as users_router
 from app.api.news import router as news_router
+from app.api import export
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -101,6 +102,7 @@ app.include_router(logs_router, prefix="/api")
 app.include_router(help_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
 app.include_router(news_router, prefix="/api")
+app.include_router(export.router, prefix="/api")
 
 @app.get("/health")
 def health_check():

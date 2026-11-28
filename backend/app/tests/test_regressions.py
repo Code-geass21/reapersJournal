@@ -243,3 +243,124 @@ def test_instrument_delete_archive_and_reactivate(client, db, test_user_data):
         db.rollback()
         db.execute(text("DELETE FROM users WHERE id=:u"), {"u": admin.id})
         db.commit()
+
+
+# ---------------- Ultimate Analytics & Data Science Export Bundle ----------------
+def test_analytics_export_bundle_all_and_single_strategy(client, db, test_user_data):
+    import csv
+    import io
+    import json
+    import zipfile
+    from openpyxl import load_workbook
+
+    d = test_user_data
+    sid = d["strategy_id"]
+    iid = d["usd_instrument_id"] if "usd_instrument_id" in d else d["instrument_id"]
+
+    # 1. Seed a deposit, a custom rule, a winning trade with comma/newline notes, and a break-even (0 P&L) trade
+    dep_res = client.post(f"/api/strategies/{sid}/deposits", headers=d["headers"], json={
+        "kind": "deposit", "amount": 10000.0, "note": "Initial capital"
+    })
+    assert dep_res.status_code in (200, 201), dep_res.text
+
+    rule_res = client.post(f"/api/strategies/{sid}/rules", headers=d["headers"], json={
+        "rule_type": "checklist", "label": "HTF Trend Aligned", "is_required": True, "params": {}
+    })
+    assert rule_res.status_code in (200, 201), rule_res.text
+    rule_id = rule_res.json()["id"]
+
+    t1 = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0950, "take_profit": 1.1100,
+        "size": 1.0, "emotion": "calm", "tags": ["breakout", "london"],
+        "notes": "Clean breakout, strong volume\nHeld to target.",
+        "condition_checks": [{"rule_id": rule_id, "passed": True, "note": "Daily bullish"}]
+    })
+    assert t1.status_code == 200, t1.text
+    t1_id = t1.json()["id"]
+
+    # Partial exit 0.5 + final exit 0.5
+    e1 = client.post(f"/api/trades/{t1_id}/executions", headers=d["headers"], json={
+        "price": 1.1050, "size": 0.5, "note": "Scale out 1"
+    })
+    assert e1.status_code == 200, e1.text
+    e2 = client.post(f"/api/trades/{t1_id}/executions", headers=d["headers"], json={
+        "price": 1.1100, "size": 0.5, "note": "Final target"
+    })
+    assert e2.status_code == 200, e2.text
+
+    # Break-even trade (0 P&L, 0 R) to ensure numeric 0 is never dropped
+    t2 = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.2000, "stop_loss": 1.1950, "size": 1.0,
+        "condition_checks": [{"rule_id": rule_id, "passed": False}]
+    })
+    assert t2.status_code == 200, t2.text
+    t2_id = t2.json()["id"]
+    e3 = client.post(f"/api/trades/{t2_id}/executions", headers=d["headers"], json={
+        "price": 1.2000, "size": 1.0, "note": "Scratched at BE"
+    })
+    assert e3.status_code == 200, e3.text
+
+    # 2. Download All-Strategies Bundle
+    res_all = client.get("/api/export/analytics", headers=d["headers"])
+    assert res_all.status_code == 200, res_all.text
+    assert "application/zip" in res_all.headers.get("content-type", "")
+
+    with zipfile.ZipFile(io.BytesIO(res_all.content), "r") as zf:
+        names = set(zf.namelist())
+        expected_files = {
+            "00_reapers_report.xlsx",
+            "data_dictionary.json",
+            "csv/01_trades_enriched.csv",
+            "csv/02_trade_executions.csv",
+            "csv/03_trade_condition_checks.csv",
+            "csv/04_trade_rule_violations.csv",
+            "csv/05_trade_tags.csv",
+            "csv/06_strategy_funding.csv",
+            "csv/07_strategies_and_rules.csv",
+            "csv/08_instruments.csv",
+            "csv/09_alerts.csv",
+            "csv/10_news_events.csv",
+        }
+        assert expected_files.issubset(names), f"Missing files: {expected_files - names}"
+
+        dd = json.loads(zf.read("data_dictionary.json").decode("utf-8"))
+        assert dd["account_currency"] == "USD"
+        assert dd["files"]["csv/01_trades_enriched.csv"]["row_count"] >= 2
+
+        # Verify trades CSV rows, partial-exit flag, multiline note, and preserved 0 on break-even
+        trades_rows = list(csv.DictReader(io.StringIO(zf.read("csv/01_trades_enriched.csv").decode("utf-8"))))
+        by_id = {int(r["trade_id"]): r for r in trades_rows}
+        assert by_id[t1_id]["is_partial_exit"] == "true"
+        assert by_id[t1_id]["outcome"] == "win"
+        assert "strong volume\nHeld to target." in by_id[t1_id]["notes"]
+        assert by_id[t2_id]["outcome"] == "breakeven"
+        assert float(by_id[t2_id]["net_pnl_usd"]) == 0.0
+        assert by_id[t2_id]["prior_streak"] == "1"
+
+        # Verify Excel 5 tabs & Grand Total balance reconciliation
+        wb_all = load_workbook(io.BytesIO(zf.read("00_reapers_report.xlsx")))
+        assert wb_all.sheetnames == [
+            "Transaction Summary", "Trades", "Executions", "Funding Transactions", "Rule Checks"
+        ]
+        ws_sum = wb_all["Transaction Summary"]
+        last_row = [ws_sum.cell(ws_sum.max_row, c).value for c in range(1, ws_sum.max_column + 1)]
+        assert last_row[0] == "GRAND TOTAL"
+        net_funding = last_row[5]
+        net_pnl = last_row[19]
+        curr_bal = last_row[20]
+        assert round(net_funding + net_pnl, 2) == round(curr_bal, 2)
+
+    # 3. Download Single-Strategy Bundle -> verify dynamic rule column appears on Excel Trades sheet
+    res_one = client.get(f"/api/export/analytics?strategy_id={sid}", headers=d["headers"])
+    assert res_one.status_code == 200, res_one.text
+    with zipfile.ZipFile(io.BytesIO(res_one.content), "r") as zf:
+        wb_one = load_workbook(io.BytesIO(zf.read("00_reapers_report.xlsx")))
+        ws_trades = wb_one["Trades"]
+        headers = [ws_trades.cell(1, c).value for c in range(1, ws_trades.max_column + 1)]
+        assert "Rule: HTF Trend Aligned" in headers
+
+    # 4. Non-existent / unauthorized strategy returns 404
+    res_404 = client.get("/api/export/analytics?strategy_id=9999999", headers=d["headers"])
+    assert res_404.status_code == 404

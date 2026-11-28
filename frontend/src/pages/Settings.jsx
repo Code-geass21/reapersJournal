@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../utils/api';
-import { exportTradesToCSV, exportTradesToPDF } from '../utils/export';
+import { exportTradesToCSV, exportTradesToPDF, downloadAnalyticsBundle } from '../utils/export';
 import StrategyPicker from '../components/StrategyPicker';
 import { useAuth } from '../hooks/useAuth';
 
@@ -40,6 +40,13 @@ export default function Settings() {
     const [restoreFile, setRestoreFile] = useState(null);
     const fileInputRef = useRef(null);
 
+    // Analytics Bundle Export State
+    const [exportStrategies, setExportStrategies] = useState([]);
+    const [exportStrategyId, setExportStrategyId] = useState('');
+    const [exportStartDate, setExportStartDate] = useState('');
+    const [exportEndDate, setExportEndDate] = useState('');
+    const [downloadingAnalytics, setDownloadingAnalytics] = useState(false);
+
     useEffect(() => {
         const fetchAll = async () => {
             try {
@@ -65,6 +72,12 @@ export default function Settings() {
             }
         };
         fetchAll();
+    }, []);
+
+    useEffect(() => {
+        api.get('/strategies/')
+            .then(res => setExportStrategies(res.data || []))
+            .catch(() => {});
     }, []);
 
     useEffect(() => {
@@ -159,6 +172,21 @@ export default function Settings() {
             }
         } catch (err) {
             alert(err.response?.data?.detail || 'Failed to remove instrument');
+        }
+    };
+
+    const handleDownloadAnalyticsBundle = async () => {
+        setDownloadingAnalytics(true);
+        try {
+            await downloadAnalyticsBundle({
+                strategyId: exportStrategyId,
+                startDate: exportStartDate,
+                endDate: exportEndDate
+            });
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to generate analytics report bundle');
+        } finally {
+            setDownloadingAnalytics(false);
         }
     };
 
@@ -507,20 +535,108 @@ export default function Settings() {
             )}
 
             {activeTab === 'backup' && (
-                <div style={{ background: 'var(--bg-panel)', padding: '2rem', borderRadius: '8px', borderLeft: '4px solid #3b82f6' }}>
-                    <h3 style={{ margin: '0 0 1rem 0', color: 'var(--text-primary)' }}>Data Portability</h3>
-                    <p style={{ color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '2rem' }}>Download a full ZIP archive containing all JSON data and image attachments.</p>
-                    <button onClick={handleDownloadBackup} disabled={downloading} style={{ background: downloading ? 'var(--border-color)' : '#3b82f6', color: 'var(--text-primary)', padding: '1rem 2rem', fontWeight: 'bold', border: 'none', cursor: downloading ? 'not-allowed' : 'pointer', borderRadius: '4px', width: '100%', fontSize: '1.1rem' }}>
-                        {downloading ? 'Compiling Backup...' : '↓ Download Full Backup (.zip)'}
-                    </button>
-                    <h3 style={{ margin: '2rem 0 1rem 0', color: 'var(--text-primary)' }}>Export Analytics</h3>
-                    <p style={{ color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '2rem' }}>Download a flat CSV file of all your trades for Excel/Google Sheets.</p>
-                    <button onClick={() => exportTradesToCSV()} style={{ background: '#10b981', color: 'var(--text-primary)', padding: '1rem 2rem', fontWeight: 'bold', border: 'none', cursor: 'pointer', borderRadius: '4px', width: '100%', fontSize: '1.1rem' }}>
-                        ↓ Export Trades to CSV
-                    </button>
-                    <button onClick={() => exportTradesToPDF()} style={{ background: '#ef4444', color: 'var(--text-primary)', padding: '1rem 2rem', fontWeight: 'bold', border: 'none', cursor: 'pointer', borderRadius: '4px', width: '100%', fontSize: '1.1rem', marginTop: '1rem' }}>
-                        ↓ Export Trades to PDF
-                    </button>
+                <div>
+                    <div style={{ background: 'var(--bg-panel)', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
+                        <h3 style={{ marginTop: 0, color: 'var(--accent)' }}>Ultimate Analytics & Data Science Bundle (.zip)</h3>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', marginTop: 0 }}>
+                            Single ZIP containing a formatted 5-tab <strong>Excel report</strong> (Transaction Summary, Full Trade History, Partial Exits, Funding Ledger, Rule Checks), <strong>10 normalized relational CSVs</strong> with quant/session/tilt features, and a <strong>data_dictionary.json</strong>.
+                        </p>
+
+                        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                            <div style={{ flex: '1 1 220px' }}>
+                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                                    Strategy Scope
+                                </label>
+                                <select
+                                    value={exportStrategyId}
+                                    onChange={e => setExportStrategyId(e.target.value)}
+                                    style={{ width: '100%', padding: '0.5rem' }}
+                                >
+                                    <option value="">All Strategies (Combined + Normalized Rule Checks)</option>
+                                    {exportStrategies.map(s => (
+                                        <option key={s.id} value={s.id}>
+                                            {s.name}{!s.is_active ? ' (Archived)' : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div style={{ flex: '0 1 160px' }}>
+                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                                    From Date (IST, optional)
+                                </label>
+                                <input
+                                    type="date"
+                                    value={exportStartDate}
+                                    onChange={e => setExportStartDate(e.target.value)}
+                                    style={{ width: '100%', padding: '0.5rem' }}
+                                />
+                            </div>
+
+                            <div style={{ flex: '0 1 160px' }}>
+                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                                    To Date (IST, optional)
+                                </label>
+                                <input
+                                    type="date"
+                                    value={exportEndDate}
+                                    onChange={e => setExportEndDate(e.target.value)}
+                                    style={{ width: '100%', padding: '0.5rem' }}
+                                />
+                            </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                            <button
+                                type="button"
+                                onClick={handleDownloadAnalyticsBundle}
+                                disabled={downloadingAnalytics}
+                                style={{
+                                    background: 'var(--accent)',
+                                    color: '#0f172a',
+                                    fontWeight: 'bold',
+                                    padding: '0.6rem 1.25rem',
+                                    border: 'none',
+                                    borderRadius: '4px',
+                                    cursor: downloadingAnalytics ? 'not-allowed' : 'pointer'
+                                }}
+                            >
+                                {downloadingAnalytics ? 'Building Analytics ZIP...' : 'Download Ultimate Analytics ZIP'}
+                            </button>
+                            {(exportStrategyId || exportStartDate || exportEndDate) && (
+                                <button
+                                    type="button"
+                                    onClick={() => { setExportStrategyId(''); setExportStartDate(''); setExportEndDate(''); }}
+                                    style={{
+                                        background: 'transparent',
+                                        color: 'var(--text-muted)',
+                                        border: '1px solid var(--border-color)',
+                                        padding: '0.55rem 0.9rem',
+                                        borderRadius: '4px',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    Reset Filters
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    <div style={{ background: 'var(--bg-panel)', padding: '2rem', borderRadius: '8px', borderLeft: '4px solid #3b82f6' }}>
+                        <h3 style={{ margin: '0 0 1rem 0', color: 'var(--text-primary)' }}>Data Portability</h3>
+                        <p style={{ color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '2rem' }}>Download a full ZIP archive containing all JSON data and image attachments.</p>
+                        <button onClick={handleDownloadBackup} disabled={downloading} style={{ background: downloading ? 'var(--border-color)' : '#3b82f6', color: 'var(--text-primary)', padding: '1rem 2rem', fontWeight: 'bold', border: 'none', cursor: downloading ? 'not-allowed' : 'pointer', borderRadius: '4px', width: '100%', fontSize: '1.1rem' }}>
+                            {downloading ? 'Compiling Backup...' : '↓ Download Full Backup (.zip)'}
+                        </button>
+                        <h3 style={{ margin: '2rem 0 1rem 0', color: 'var(--text-primary)' }}>Export Analytics</h3>
+                        <p style={{ color: 'var(--text-muted)', lineHeight: '1.5', marginBottom: '2rem' }}>Download a flat CSV file of all your trades for Excel/Google Sheets.</p>
+                        <button onClick={() => exportTradesToCSV()} style={{ background: '#10b981', color: 'var(--text-primary)', padding: '1rem 2rem', fontWeight: 'bold', border: 'none', cursor: 'pointer', borderRadius: '4px', width: '100%', fontSize: '1.1rem' }}>
+                            ↓ Export Trades to CSV
+                        </button>
+                        <button onClick={() => exportTradesToPDF()} style={{ background: '#ef4444', color: 'var(--text-primary)', padding: '1rem 2rem', fontWeight: 'bold', border: 'none', cursor: 'pointer', borderRadius: '4px', width: '100%', fontSize: '1.1rem', marginTop: '1rem' }}>
+                            ↓ Export Trades to PDF
+                        </button>
+                    </div>
                 </div>
             )}
 
