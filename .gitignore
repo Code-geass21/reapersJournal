@@ -16,6 +16,7 @@ reapers_journal_status_v6.xlsx
 reapers_journal_status_v7.xlsx
 reapers_final3.patch
 gemini_dump.py
+architecture_map.html
 
 # Python / FastAPI (Backend)
 __pycache__/
