@@ -254,12 +254,20 @@ def test_analytics_export_bundle_all_and_single_strategy(client, db, test_user_d
     from openpyxl import load_workbook
 
     d = test_user_data
-    sid = d["strategy_id"]
-    iid = d["usd_instrument_id"] if "usd_instrument_id" in d else d["instrument_id"]
+    iid = d["instrument_id"]
 
-    # 1. Seed a deposit, a custom rule, a winning trade with comma/newline notes, and a break-even (0 P&L) trade
+    # Create an isolated strategy so earlier module-scoped test trades don't affect prior_streak
+    strat_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "Analytics Export Test Strategy",
+        "market": "FOREX",
+        "funding_mode": "non_systematic"
+    })
+    assert strat_res.status_code == 200, strat_res.text
+    sid = strat_res.json()["id"]
+
+    # 1. Seed a deposit, a custom rule, a winning trade with comma/newline notes + SL alert, and a break-even (0 P&L) trade
     dep_res = client.post(f"/api/strategies/{sid}/deposits", headers=d["headers"], json={
-        "kind": "deposit", "amount": 10000.0, "date": "2026-11-28", "note": "Initial capital"
+        "kind": "deposit", "amount": 10000.0, "date": "2026-01-01", "note": "Initial capital"
     })
     assert dep_res.status_code in (200, 201), dep_res.text
 
@@ -279,13 +287,16 @@ def test_analytics_export_bundle_all_and_single_strategy(client, db, test_user_d
     assert t1.status_code == 200, t1.text
     t1_id = t1.json()["id"]
 
+    alert_service.create_alert(db, d["user_id"], "sl_hit", "Stop Loss (1.095) hit for TEST at 1.0949", t1_id)
+    db.commit()
+
     # Partial exit 0.5 + final exit 0.5
     e1 = client.post(f"/api/trades/{t1_id}/executions", headers=d["headers"], json={
-        "price": 1.1050, "size": 0.5, "note": "Scale out 1"
+        "execution_type": "exit", "price": 1.1050, "size": 0.5, "note": "Scale out 1"
     })
     assert e1.status_code == 200, e1.text
     e2 = client.post(f"/api/trades/{t1_id}/executions", headers=d["headers"], json={
-        "price": 1.1100, "size": 0.5, "note": "Final target"
+        "execution_type": "exit", "price": 1.1100, "size": 0.5, "note": "Final target"
     })
     assert e2.status_code == 200, e2.text
 
@@ -298,7 +309,7 @@ def test_analytics_export_bundle_all_and_single_strategy(client, db, test_user_d
     assert t2.status_code == 200, t2.text
     t2_id = t2.json()["id"]
     e3 = client.post(f"/api/trades/{t2_id}/executions", headers=d["headers"], json={
-        "price": 1.2000, "size": 1.0, "note": "Scratched at BE"
+        "execution_type": "exit", "price": 1.2000, "size": 1.0, "note": "Scratched at BE"
     })
     assert e3.status_code == 200, e3.text
 
@@ -329,15 +340,19 @@ def test_analytics_export_bundle_all_and_single_strategy(client, db, test_user_d
         assert dd["account_currency"] == "USD"
         assert dd["files"]["csv/01_trades_enriched.csv"]["row_count"] >= 2
 
-        # Verify trades CSV rows, partial-exit flag, multiline note, and preserved 0 on break-even
+        # Verify trades CSV rows, partial-exit flag, alert touch count, multiline note, and preserved 0 on break-even
         trades_rows = list(csv.DictReader(io.StringIO(zf.read("csv/01_trades_enriched.csv").decode("utf-8"))))
         by_id = {int(r["trade_id"]): r for r in trades_rows}
         assert by_id[t1_id]["is_partial_exit"] == "true"
         assert by_id[t1_id]["outcome"] == "win"
+        assert by_id[t1_id]["sl_alert_touches"] == "1"
         assert "strong volume\nHeld to target." in by_id[t1_id]["notes"]
         assert by_id[t2_id]["outcome"] == "breakeven"
         assert float(by_id[t2_id]["net_pnl_usd"]) == 0.0
         assert by_id[t2_id]["prior_streak"] == "1"
+
+        alert_rows = list(csv.DictReader(io.StringIO(zf.read("csv/09_alerts.csv").decode("utf-8"))))
+        assert any(int(r["trade_id"]) == t1_id and r["alert_type"] == "sl_hit" for r in alert_rows)
 
         # Verify Excel 5 tabs & Grand Total balance reconciliation
         wb_all = load_workbook(io.BytesIO(zf.read("00_reapers_report.xlsx")))

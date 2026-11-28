@@ -952,8 +952,8 @@ def build_analytics_bundle(
 
             # Alerts summary for this trade
             t_alerts = alerts_by_trade.get(tid, [])
-            sl_touches = sum(1 for a in t_alerts if str(_pick(a, "alert_type", "type", default="")).lower() == "sl_hit")
-            tp_touches = sum(1 for a in t_alerts if str(_pick(a, "alert_type", "type", default="")).lower() == "tp_hit")
+            sl_touches = sum(1 for a in t_alerts if str(_pick(a, "kind", "alert_type", "type", default="")).lower() == "sl_hit")
+            tp_touches = sum(1 for a in t_alerts if str(_pick(a, "kind", "alert_type", "type", default="")).lower() == "tp_hit")
 
             # Build Execution Rows for this trade
             for ex in t_execs:
@@ -1218,7 +1218,7 @@ def build_analytics_bundle(
         alerts_csv_rows.append({
             "alert_id": a["id"],
             "trade_id": a.get("trade_id", ""),
-            "alert_type": _pick(a, "alert_type", "type", default="") or "",
+            "alert_type": _pick(a, "kind", "alert_type", "type", default="") or "",
             "status": a.get("status", ""),
             "superseded": bool(a.get("superseded", False)),
             "message": a.get("message", "") or "",
