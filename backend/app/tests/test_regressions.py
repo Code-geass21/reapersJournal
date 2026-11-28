@@ -259,7 +259,7 @@ def test_analytics_export_bundle_all_and_single_strategy(client, db, test_user_d
 
     # 1. Seed a deposit, a custom rule, a winning trade with comma/newline notes, and a break-even (0 P&L) trade
     dep_res = client.post(f"/api/strategies/{sid}/deposits", headers=d["headers"], json={
-        "kind": "deposit", "amount": 10000.0, "note": "Initial capital"
+        "kind": "deposit", "amount": 10000.0, "date": "2026-11-28", "note": "Initial capital"
     })
     assert dep_res.status_code in (200, 201), dep_res.text
 

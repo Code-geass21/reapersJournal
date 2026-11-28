@@ -79,7 +79,7 @@ def _to_utc(dt: Any) -> Optional[datetime]:
         except ValueError:
             return None
     if isinstance(dt, date) and not isinstance(dt, datetime):
-        return datetime(dt.year, dt.month, dt.day, tzinfo=timezone.utc)
+        return datetime(dt.year, dt.month, dt.day, tzinfo=IST).astimezone(timezone.utc)
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
@@ -486,7 +486,7 @@ def build_analytics_bundle(
             ).mappings().all()
         ]
     deposits_all.sort(
-        key=lambda r: (_to_utc(_pick(r, "deposited_at", "deposit_date", "created_at")) or datetime.min.replace(tzinfo=timezone.utc), r["id"])
+        key=lambda r: (_to_utc(_pick(r, "date", "deposited_at", "deposit_date", "created_at")) or datetime.min.replace(tzinfo=timezone.utc), r["id"])
     )
 
     # 6. Load ALL Trades for selected strategies (chronological) BEFORE date filtering
@@ -576,7 +576,7 @@ def build_analytics_bundle(
         kind = str(_pick(dep, "kind", "transaction_type", default="deposit")).lower()
         amt = _d(_pick(dep, "amount", default=0)) or ZERO
         signed = -abs(amt) if kind == "withdrawal" else abs(amt)
-        ts_utc = _to_utc(_pick(dep, "deposited_at", "deposit_date", "created_at")) or datetime.min.replace(tzinfo=timezone.utc)
+        ts_utc = _to_utc(_pick(dep, "date", "deposited_at", "deposit_date", "created_at")) or datetime.min.replace(tzinfo=timezone.utc)
         running_funding_by_strategy[sid] += signed
         funding_events_by_strategy[sid].append((ts_utc, signed))
 
