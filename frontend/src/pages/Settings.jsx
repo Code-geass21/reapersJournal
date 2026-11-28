@@ -251,7 +251,13 @@ export default function Settings() {
         <button
             onClick={() => setActiveTab(id)}
             style={{
-                background: 'none', border: 'none', padding: '0.5rem 1rem', fontSize: '1rem', cursor: 'pointer',
+                background: 'none',
+                border: 'none',
+                padding: '0.6rem 0.75rem',
+                fontSize: '0.925rem',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                cursor: 'pointer',
                 color: activeTab === id ? (isDanger ? '#ef4444' : 'var(--accent)') : 'var(--text-muted)',
                 fontWeight: activeTab === id ? 'bold' : 'normal',
                 borderBottom: activeTab === id ? `2px solid ${isDanger ? '#ef4444' : 'var(--accent)'}` : '2px solid transparent'
@@ -262,8 +268,14 @@ export default function Settings() {
     );
 
     return (
-        <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
-            <div style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid var(--border-color)', marginBottom: '2rem', overflowX: 'auto' }}>
+        <div style={{ padding: '2rem', maxWidth: '900px', margin: '0 auto' }}>
+            <div style={{
+                display: 'flex',
+                gap: '0.5rem',
+                borderBottom: '1px solid var(--border-color)',
+                marginBottom: '2rem',
+                overflowX: 'auto'
+            }}>
                 <TabButton id="profile" label="Profile" />
                 <TabButton id="preferences" label="Preferences" />
                 <TabButton id="data" label="Instruments" />

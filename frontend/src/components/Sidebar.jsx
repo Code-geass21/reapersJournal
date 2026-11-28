@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useTheme } from '../hooks/useTheme';
@@ -72,6 +71,7 @@ export default function Sidebar() {
     return (
         <aside style={{
             width: '250px',
+            flexShrink: 0,
             background: 'var(--bg-panel)',
             padding: '2rem 1rem',
             display: 'flex',
@@ -80,89 +80,92 @@ export default function Sidebar() {
             height: '100vh',
             boxSizing: 'border-box'
         }}>
-        {/* Header with dynamic Avatar */}
-        <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-            marginBottom: '2rem',
-            padding: '0 0.5rem'
-        }}>
-        {avatarUrl ? (
-            <img
-            src={avatarUrl}
-            alt="Avatar"
-            style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '50%',
-                objectFit: 'cover'
-            }}
-            />
-        ) : (
+            {/* Header with dynamic Avatar */}
             <div style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '50%',
-                background: 'var(--border-color)',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-primary)',
-                fontWeight: 'bold'
+                gap: '0.65rem',
+                marginBottom: '2rem',
+                padding: '0 0.25rem'
             }}>
-            {profile?.display_name?.charAt(0) ||
-                profile?.username?.charAt(0) || 'U'}
-                </div>
-        )}
+                {avatarUrl ? (
+                    <img
+                        src={avatarUrl}
+                        alt="Avatar"
+                        style={{
+                            width: '36px',
+                            height: '36px',
+                            flexShrink: 0,
+                            borderRadius: '50%',
+                            objectFit: 'cover'
+                        }}
+                    />
+                ) : (
+                    <div style={{
+                        width: '36px',
+                        height: '36px',
+                        flexShrink: 0,
+                        borderRadius: '50%',
+                        background: 'var(--border-color)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--text-primary)',
+                        fontWeight: 'bold'
+                    }}>
+                        {profile?.display_name?.charAt(0) ||
+                            profile?.username?.charAt(0) || 'U'}
+                    </div>
+                )}
 
-        <h2 style={{
-            color: 'var(--accent)',
-            margin: 0,
-            fontSize: '1.25rem'
-        }}>
-        Reaper's Journal
-        </h2>
-        </div>
+                <h2 style={{
+                    color: 'var(--accent)',
+                    margin: 0,
+                    fontSize: '1.125rem',
+                    whiteSpace: 'nowrap'
+                }}>
+                    Reaper's Journal
+                </h2>
+            </div>
 
-        <nav style={{ flex: 1 }}>
-        <NavLink to="/" style={linkStyle}>Dashboard</NavLink>
-        <NavLink to="/journal" style={linkStyle}>Journal</NavLink>
-        <NavLink to="/strategies" style={linkStyle}>Strategies</NavLink>
-        <NavLink to="/logs" style={linkStyle}>Logs</NavLink>
-        <NavLink to="/settings" style={linkStyle}>Settings</NavLink>
-        <NavLink to="/help" style={linkStyle}>Help</NavLink>
-        </nav>
+            <nav style={{ flex: 1 }}>
+                <NavLink to="/" style={linkStyle}>Dashboard</NavLink>
+                <NavLink to="/journal" style={linkStyle}>Journal</NavLink>
+                <NavLink to="/strategies" style={linkStyle}>Strategies</NavLink>
+                <NavLink to="/logs" style={linkStyle}>Logs</NavLink>
+                <NavLink to="/settings" style={linkStyle}>Settings</NavLink>
+                <NavLink to="/help" style={linkStyle}>Help</NavLink>
+            </nav>
 
-        <div style={{
-            marginTop: 'auto',
-            borderTop: '1px solid var(--border-color)',
-            paddingTop: '1rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between'
-        }}>
-        <span style={{
-            color: 'var(--text-muted)',
-            fontSize: '0.875rem'
-        }}>
-        Theme
-        </span>
+            <div style={{
+                marginTop: 'auto',
+                borderTop: '1px solid var(--border-color)',
+                paddingTop: '1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+            }}>
+                <span style={{
+                    color: 'var(--text-muted)',
+                    fontSize: '0.875rem'
+                }}>
+                    Theme
+                </span>
 
-        <button
-        onClick={toggleTheme}
-        style={{
-            background: 'var(--border-color)',
-            border: 'none',
-            color: 'var(--text-primary)',
-            padding: '0.25rem 0.5rem',
-            borderRadius: '4px',
-            cursor: 'pointer'
-        }}
-        >
-        {theme === 'dark' ? '🌙' : '☀️'}
-        </button>
-        </div>
+                <button
+                    onClick={toggleTheme}
+                    style={{
+                        background: 'var(--border-color)',
+                        border: 'none',
+                        color: 'var(--text-primary)',
+                        padding: '0.25rem 0.5rem',
+                        borderRadius: '4px',
+                        cursor: 'pointer'
+                    }}
+                >
+                    {theme === 'dark' ? '🌙' : '☀️'}
+                </button>
+            </div>
         </aside>
     );
 }
