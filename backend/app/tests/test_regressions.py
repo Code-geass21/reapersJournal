@@ -264,7 +264,7 @@ def test_analytics_export_bundle_all_and_single_strategy(client, db, test_user_d
     assert dep_res.status_code in (200, 201), dep_res.text
 
     rule_res = client.post(f"/api/strategies/{sid}/rules", headers=d["headers"], json={
-        "rule_type": "checklist", "label": "HTF Trend Aligned", "is_required": True, "params": {}
+        "rule_type": "entry", "label": "HTF Trend Aligned", "is_required": True, "params": {}
     })
     assert rule_res.status_code in (200, 201), rule_res.text
     rule_id = rule_res.json()["id"]

@@ -901,7 +901,7 @@ def build_analytics_bundle(
             if req_total == 0:
                 checklist_req = [
                     r for r in strat_rules
-                    if str(_pick(r, "rule_type", default="")).lower() in ("checklist", "condition", "custom")
+                    if str(_pick(r, "rule_type", default="")).lower() in ("entry", "exit", "filter")
                     and bool(_pick(r, "is_required", "required", default=True))
                 ]
                 req_total = len(checklist_req)
