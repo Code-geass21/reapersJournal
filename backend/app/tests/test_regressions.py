@@ -469,3 +469,81 @@ def test_strategy_risk_guardrails_dual_units_warn_and_block(client, db, test_use
     })
     assert t_daily_blk.status_code == 400, t_daily_blk.text
     assert "daily loss" in t_daily_blk.json()["detail"].lower()
+
+
+def test_withdrawal_does_not_create_fake_drawdown(client, db, test_user_data):
+    from datetime import date
+
+    d = test_user_data
+    iid = d["instrument_id"]
+    today_str = date.today().isoformat()
+
+    # 1. Create strategy with $10,000 deposit and a strict 10% hard-block drawdown cap
+    s_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "Withdrawal Drawdown Isolation Test",
+        "market": "FOREX",
+        "funding_mode": "non_systematic",
+        "initial_deposit": 10000.0,
+        "initial_deposit_date": "2026-01-01",
+    })
+    assert s_res.status_code == 200, s_res.text
+    sid = s_res.json()["id"]
+
+    cfg_res = client.put(f"/api/strategies/{sid}/risk-config", headers=d["headers"], json={
+        "capital_base": "current_balance",
+        "enforcement_mode": "block",
+        "max_drawdown_pct": 10.0,
+        "max_drawdown_usd": 1500.0,
+    })
+    assert cfg_res.status_code == 200, cfg_res.text
+
+    # 2. Win +$2,000 (balance = $12,000) -> 0% drawdown
+    t1 = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0900, "size": 1.0
+    })
+    assert t1.status_code == 200, t1.text
+    c1 = client.put(f"/api/trades/{t1.json()['id']}", headers=d["headers"], json={
+        "direction": "long", "status": "closed", "exit_price": 1.1200
+    })
+    assert c1.status_code == 200, c1.text
+
+    # 3. Withdraw $3,000 (balance drops $12,000 -> $9,000) -> drawdown MUST stay $0 (0%)
+    w1 = client.post(f"/api/strategies/{sid}/deposits", headers=d["headers"], json={
+        "kind": "withdrawal", "amount": 3000.0, "date": today_str, "note": "Profit payout"
+    })
+    assert w1.status_code == 200, w1.text
+
+    rs1 = client.get(f"/api/strategies/{sid}/risk-status", headers=d["headers"]).json()
+    assert rs1["capital"]["current_balance_usd"] == 9000.0
+    assert rs1["psychology"]["drawdown_usd"] == 0.0
+    assert rs1["psychology"]["drawdown_pct"] == 0.0
+    assert rs1["psychology"]["max_drawdown_usd"] == 0.0
+
+    # 4. Opening a new trade in HARD BLOCK mode succeeds (withdrawal did NOT trigger 10% drawdown block)
+    t2 = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0950, "size": 1.0
+    })
+    assert t2.status_code == 200, t2.text
+
+    # 5. Close t2 at -$1,000 loss (balance $9,000 -> $8,000 => 11.11% TWR drawdown, $1,000 trading drawdown)
+    c2 = client.put(f"/api/trades/{t2.json()['id']}", headers=d["headers"], json={
+        "direction": "long", "status": "closed", "exit_price": 1.0900
+    })
+    assert c2.status_code == 200, c2.text
+
+    rs2 = client.get(f"/api/strategies/{sid}/risk-status", headers=d["headers"]).json()
+    assert rs2["psychology"]["drawdown_usd"] == 1000.0
+    assert rs2["psychology"]["drawdown_pct"] == pytest.approx(11.11, abs=0.02)
+
+    # 6. Withdraw another $4,000 while in drawdown -> both $ and % drawdown MUST remain unchanged
+    w2 = client.post(f"/api/strategies/{sid}/deposits", headers=d["headers"], json={
+        "kind": "withdrawal", "amount": 4000.0, "date": today_str, "note": "Second withdrawal"
+    })
+    assert w2.status_code == 200, w2.text
+
+    rs3 = client.get(f"/api/strategies/{sid}/risk-status", headers=d["headers"]).json()
+    assert rs3["capital"]["current_balance_usd"] == 4000.0
+    assert rs3["psychology"]["drawdown_usd"] == 1000.0
+    assert rs3["psychology"]["drawdown_pct"] == pytest.approx(11.11, abs=0.02)

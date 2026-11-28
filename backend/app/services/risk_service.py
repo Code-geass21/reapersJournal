@@ -43,6 +43,16 @@ def _to_utc(dt: Any) -> Optional[datetime]:
     return dt.astimezone(timezone.utc)
 
 
+def _cashflow_utc(dep: StrategyDeposit) -> datetime:
+    """Use exact created_at for same-day IST funding events; day bounds for backdated rows."""
+    created_utc = _to_utc(getattr(dep, "created_at", None))
+    if created_utc and created_utc.astimezone(IST).date() == dep.date:
+        return created_utc
+    if dep.kind == "withdrawal":
+        return datetime(dep.date.year, dep.date.month, dep.date.day, 23, 59, 59, tzinfo=IST).astimezone(timezone.utc)
+    return datetime(dep.date.year, dep.date.month, dep.date.day, 0, 0, 0, tzinfo=IST).astimezone(timezone.utc)
+
+
 def _forex_session(dt_utc: datetime) -> str:
     h = dt_utc.hour
     if 13 <= h < 17:
@@ -283,27 +293,75 @@ def get_strategy_risk_status(
     daily_profit_usd = max(ZERO, daily_realized_pnl)
     weekly_loss_usd = max(ZERO, -weekly_effective_pnl)
 
-    # 4. Peak-to-Current Strategy Drawdown
-    timeline: List[Tuple[datetime, Decimal]] = []
+    # 4. Cashflow-Immune Strategy Drawdown (Pure Trading P&L for $, Time-Weighted NAV for %)
+    events: List[Tuple[datetime, int, int, str, Decimal]] = []
     for dep in deposits:
         cf = _d(dep.amount) if dep.kind == "deposit" else -_d(dep.amount)
-        timeline.append((_to_utc(dep.date) or datetime.min.replace(tzinfo=timezone.utc), cf))
+        prio = 0 if dep.kind == "deposit" else 2
+        events.append((_cashflow_utc(dep), prio, dep.id, "cashflow", cf))
     for ct in closed_trades:
-        timeline.append((_to_utc(ct.closed_at or ct.opened_at) or datetime.min.replace(tzinfo=timezone.utc), _d(ct.pnl_realized) or ZERO))
-    timeline.sort(key=lambda x: x[0])
+        ts = _to_utc(ct.closed_at or ct.opened_at) or datetime.min.replace(tzinfo=timezone.utc)
+        events.append((ts, 1, ct.id, "trade", _d(ct.pnl_realized) or ZERO))
+    events.sort(key=lambda x: (x[0], x[1], x[2]))
 
     running_bal = ZERO
-    peak_bal = ZERO
-    for _, delta in timeline:
-        running_bal += delta
-        if running_bal > peak_bal:
-            peak_bal = running_bal
-    # Include partial realized P&L on open trades if current_balance exceeds peak
-    if current_balance > peak_bal:
-        peak_bal = current_balance
+    cum_pnl = ZERO
+    peak_pnl = ZERO
+    max_drawdown_usd = ZERO
 
-    current_drawdown_usd = max(ZERO, peak_bal - current_balance)
-    current_drawdown_pct = (current_drawdown_usd / peak_bal * Decimal("100")) if peak_bal > ZERO else ZERO
+    nav = Decimal("1")
+    peak_nav = Decimal("1")
+    max_drawdown_pct = ZERO
+    has_twr_base = False
+
+    for _, _, _, ev_kind, delta in events:
+        if ev_kind == "cashflow":
+            # Deposits and withdrawals adjust account balance ONLY; NAV & trading P&L peak stay untouched
+            running_bal += delta
+        else:
+            if running_bal > ZERO:
+                has_twr_base = True
+                nav = max(ZERO, nav * (Decimal("1") + (delta / running_bal)))
+                if nav > peak_nav:
+                    peak_nav = nav
+                if peak_nav > ZERO:
+                    dd_pct_now = ((peak_nav - nav) / peak_nav) * Decimal("100")
+                    if dd_pct_now > max_drawdown_pct:
+                        max_drawdown_pct = dd_pct_now
+
+            running_bal += delta
+            cum_pnl += delta
+            if cum_pnl > peak_pnl:
+                peak_pnl = cum_pnl
+            dd_usd_now = peak_pnl - cum_pnl
+            if dd_usd_now > max_drawdown_usd:
+                max_drawdown_usd = dd_usd_now
+
+    # Include partial realized P&L booked on still-open trades
+    open_partial_pnl = sum(
+        (_d(ot.pnl_realized) or ZERO for ot in open_trades if ot.pnl_realized is not None),
+        ZERO,
+    )
+    if open_partial_pnl != ZERO:
+        if running_bal > ZERO:
+            has_twr_base = True
+            nav = max(ZERO, nav * (Decimal("1") + (open_partial_pnl / running_bal)))
+            if nav > peak_nav:
+                peak_nav = nav
+            if peak_nav > ZERO:
+                max_drawdown_pct = max(max_drawdown_pct, ((peak_nav - nav) / peak_nav) * Decimal("100"))
+        cum_pnl += open_partial_pnl
+        if cum_pnl > peak_pnl:
+            peak_pnl = cum_pnl
+        max_drawdown_usd = max(max_drawdown_usd, peak_pnl - cum_pnl)
+
+    current_drawdown_usd = max(ZERO, peak_pnl - cum_pnl)
+    if has_twr_base and peak_nav > ZERO:
+        current_drawdown_pct = ((peak_nav - nav) / peak_nav) * Decimal("100")
+    else:
+        fallback_denom = (capital_base + current_drawdown_usd) if capital_base > ZERO else peak_pnl
+        current_drawdown_pct = ((current_drawdown_usd / fallback_denom) * Decimal("100")) if fallback_denom > ZERO else ZERO
+        max_drawdown_pct = max(max_drawdown_pct, current_drawdown_pct)
 
     # 5. Psychology: Consecutive Losses, Cooldown, Session, News
     closed_desc = sorted(
@@ -367,7 +425,7 @@ def get_strategy_risk_status(
         "max_daily_loss": _resolve_limit_pair(cfg.max_daily_loss_usd, cfg.max_daily_loss_pct, capital_base),
         "max_weekly_loss": _resolve_limit_pair(cfg.max_weekly_loss_usd, cfg.max_weekly_loss_pct, capital_base),
         "daily_profit_cap": _resolve_limit_pair(cfg.daily_profit_cap_usd, cfg.daily_profit_cap_pct, capital_base),
-        "max_drawdown": _resolve_limit_pair(cfg.max_drawdown_usd, cfg.max_drawdown_pct, peak_bal if peak_bal > ZERO else capital_base),
+        "max_drawdown": _resolve_limit_pair(cfg.max_drawdown_usd, cfg.max_drawdown_pct, capital_base),
     }
 
     # 7. Proposed Trade Preview & Guardrail Evaluation
@@ -623,7 +681,7 @@ def get_strategy_risk_status(
             "current_balance_usd": _r2(current_balance),
             "capital_base_mode": cfg.capital_base,
             "capital_base_usd": _r2(capital_base),
-            "peak_balance_usd": _r2(peak_bal),
+            "peak_realized_pnl_usd": _r2(peak_pnl),
         },
         "exposure": {
             "open_trades_count": len(open_trades),
@@ -655,6 +713,8 @@ def get_strategy_risk_status(
             "current_session": current_session,
             "drawdown_usd": _r2(current_drawdown_usd),
             "drawdown_pct": _r2(current_drawdown_pct),
+            "max_drawdown_usd": _r2(max_drawdown_usd),
+            "max_drawdown_pct": _r2(max_drawdown_pct),
             "high_impact_news_in_buffer": news_hits,
         },
         "limits_resolved": limits_resolved,

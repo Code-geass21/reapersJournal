@@ -318,12 +318,12 @@ export default function StrategyDetail() {
                 </div>
                 </div>
                 <div style={{ background: 'var(--bg-panel)', padding: '0.9rem 1rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Peak Drawdown</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Strategy Drawdown</div>
                 <div style={{ fontSize: '1.05rem', fontWeight: 'bold', color: riskStatus.psychology.drawdown_usd > 0 ? '#ef4444' : 'var(--text-primary)', marginTop: '0.2rem' }}>
                 -{fmtDual(riskStatus.psychology.drawdown_usd, riskStatus.psychology.drawdown_pct)}
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                Peak: {fmtUsd(riskStatus.capital.peak_balance_usd)}
+                Max DD: -{fmtDual(riskStatus.psychology.max_drawdown_usd, riskStatus.psychology.max_drawdown_pct)} · Peak P&amp;L: {fmtUsd(riskStatus.capital.peak_realized_pnl_usd)}
                 </div>
                 </div>
                 <div style={{ background: 'var(--bg-panel)', padding: '0.9rem 1rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
