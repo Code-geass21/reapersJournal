@@ -3,6 +3,59 @@ import { NavLink } from 'react-router-dom';
 import { useTheme } from '../hooks/useTheme';
 import api from '../utils/api';
 
+function ReaperShadowBackdrop({ isDark }) {
+    return (
+        <svg
+            viewBox="0 0 64 64"
+            aria-hidden="true"
+            style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                transform: 'translate(-50%, -52%)',
+                width: '58px',
+                height: '58px',
+                opacity: isDark ? 0.28 : 0.16,
+                pointerEvents: 'none',
+                zIndex: 0,
+                filter: isDark
+                    ? 'drop-shadow(0 0 6px rgba(34, 211, 238, 0.55))'
+                    : 'drop-shadow(0 2px 4px rgba(15, 23, 42, 0.35))'
+            }}
+        >
+            {/* Scythe staff */}
+            <path
+                d="M52 10 L14 60"
+                stroke="var(--accent)"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+            />
+            {/* Curved scythe blade */}
+            <path
+                d="M52 10 C40 3 22 5 9 16 C21 12 36 12 47 18 Z"
+                fill="var(--accent)"
+            />
+            {/* Hoodie & shoulders silhouette */}
+            <path
+                d="M30 15 C21 15 16 23 15 33 L12 48 C11 53 13 58 17 61 L43 61 C47 58 49 53 48 48 L45 33 C44 23 39 15 30 15 Z"
+                fill={isDark ? '#020617' : '#0f172a'}
+                stroke="var(--accent)"
+                strokeWidth="1.2"
+            />
+            {/* Deep shadowed hood cavity */}
+            <path
+                d="M30 21 C25 21 22 26 22 32 C22 37 25 41 30 41 C35 41 38 37 38 32 C38 26 35 21 30 21 Z"
+                fill="#020617"
+            />
+            {/* Subtle glowing eyes */}
+            <path d="M25.5 30 L28.5 31" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
+            <path d="M34.5 30 L31.5 31" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
+            {/* Hoodie drawstrings */}
+            <path d="M26 42 L25 51 M34 42 L35 51" stroke="var(--accent)" strokeWidth="1.2" strokeLinecap="round" opacity="0.8" />
+        </svg>
+    );
+}
+
 export default function Sidebar() {
     const { theme, toggleTheme } = useTheme();
     const [profile, setProfile] = useState(null);
@@ -80,7 +133,7 @@ export default function Sidebar() {
             height: '100vh',
             boxSizing: 'border-box'
         }}>
-            {/* Header with dynamic Avatar */}
+            {/* Header with DP + Brand over Shadowed Reaper */}
             <div style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -97,7 +150,9 @@ export default function Sidebar() {
                             height: '36px',
                             flexShrink: 0,
                             borderRadius: '50%',
-                            objectFit: 'cover'
+                            objectFit: 'cover',
+                            position: 'relative',
+                            zIndex: 1
                         }}
                     />
                 ) : (
@@ -111,21 +166,37 @@ export default function Sidebar() {
                         alignItems: 'center',
                         justifyContent: 'center',
                         color: 'var(--text-primary)',
-                        fontWeight: 'bold'
+                        fontWeight: 'bold',
+                        position: 'relative',
+                        zIndex: 1
                     }}>
                         {profile?.display_name?.charAt(0) ||
                             profile?.username?.charAt(0) || 'U'}
                     </div>
                 )}
 
-                <h2 style={{
-                    color: 'var(--accent)',
-                    margin: 0,
-                    fontSize: '1.125rem',
-                    whiteSpace: 'nowrap'
+                <div style={{
+                    position: 'relative',
+                    flex: 1,
+                    minHeight: '44px',
+                    display: 'flex',
+                    alignItems: 'center'
                 }}>
-                    Reaper's Journal
-                </h2>
+                    <ReaperShadowBackdrop isDark={theme === 'dark'} />
+                    <h2 style={{
+                        position: 'relative',
+                        zIndex: 1,
+                        color: 'var(--accent)',
+                        margin: 0,
+                        fontSize: '1.125rem',
+                        whiteSpace: 'nowrap',
+                        textShadow: theme === 'dark'
+                            ? '0 2px 8px rgba(2, 6, 23, 0.95)'
+                            : '0 1px 4px rgba(255, 255, 255, 0.9)'
+                    }}>
+                        Reaper's Journal
+                    </h2>
+                </div>
             </div>
 
             <nav style={{ flex: 1 }}>
