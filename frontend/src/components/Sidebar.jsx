@@ -2,7 +2,20 @@ import React, { useState, useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../hooks/useAuth';
-import api from '../utils/api';
+import api, { cachedGet, getCached } from '../utils/api';
+
+const prefetchRoute = (path) => {
+    const map = {
+        '/journal': ['/trades/', '/strategies/', '/instruments/?include_inactive=true'],
+        '/strategies': ['/strategies/'],
+        '/logs': ['/logs/?limit=200&view=friendly'],
+        '/settings': ['/users/me', '/instruments/', '/settings/preferences'],
+        '/help': ['/help/'],
+    };
+    (map[path] || []).forEach((url) => {
+        if (!getCached(url)) cachedGet(url).catch(() => {});
+    });
+};
 
 function ReaperShadowBackdrop({ isDark }) {
     const mask = 'radial-gradient(ellipse 46% 48% at 50% 48%, rgba(0, 0, 0, 1) 62%, rgba(0, 0, 0, 0) 94%)';
@@ -59,7 +72,7 @@ function ExitDoorIcon() {
 export default function Sidebar() {
     const { theme, toggleTheme } = useTheme();
     const { logout } = useAuth();
-    const [profile, setProfile] = useState(null);
+    const [profile, setProfile] = useState(() => getCached('/users/me') || null);
     const [avatarUrl, setAvatarUrl] = useState(null);
     const avatarUrlRef = useRef(null);
 
@@ -67,7 +80,10 @@ export default function Sidebar() {
         try {
             if (!localStorage.getItem('token')) return;
 
-            const res = await api.get('/users/me');
+            const cachedUser = getCached('/users/me');
+            if (cachedUser) setProfile(cachedUser);
+
+            const res = await cachedGet('/users/me');
             setProfile(res.data);
 
             if (res.data.avatar_attachment_id) {
@@ -166,11 +182,11 @@ export default function Sidebar() {
 
             <nav style={{ flex: 1 }}>
                 <NavLink to="/" style={linkStyle}>Dashboard</NavLink>
-                <NavLink to="/journal" style={linkStyle}>Journal</NavLink>
-                <NavLink to="/strategies" style={linkStyle}>Strategies</NavLink>
-                <NavLink to="/logs" style={linkStyle}>Logs</NavLink>
-                <NavLink to="/settings" style={linkStyle}>Settings</NavLink>
-                <NavLink to="/help" style={linkStyle}>Help</NavLink>
+                <NavLink to="/journal" style={linkStyle} onMouseEnter={() => prefetchRoute('/journal')}>Journal</NavLink>
+                <NavLink to="/strategies" style={linkStyle} onMouseEnter={() => prefetchRoute('/strategies')}>Strategies</NavLink>
+                <NavLink to="/logs" style={linkStyle} onMouseEnter={() => prefetchRoute('/logs')}>Logs</NavLink>
+                <NavLink to="/settings" style={linkStyle} onMouseEnter={() => prefetchRoute('/settings')}>Settings</NavLink>
+                <NavLink to="/help" style={linkStyle} onMouseEnter={() => prefetchRoute('/help')}>Help</NavLink>
             </nav>
 
             {/* Footer: Profile + Theme + Logout */}
