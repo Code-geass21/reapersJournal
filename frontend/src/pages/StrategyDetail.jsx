@@ -586,8 +586,20 @@ export default function StrategyDetail() {
                                     <input type="number" min="1" value={riskForm.cooldown_after_loss_mins} onChange={e => setRiskForm({ ...riskForm, cooldown_after_loss_mins: e.target.value })} placeholder="e.g. 60" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', boxSizing: 'border-box' }} />
                                 </div>
                                 <div>
-                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>High-Impact News Buffer (Mins)</label>
-                                    <input type="number" min="1" value={riskForm.news_buffer_mins} onChange={e => setRiskForm({ ...riskForm, news_buffer_mins: e.target.value })} placeholder="e.g. 30" style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', boxSizing: 'border-box' }} />
+                                    <label
+                                        title="No-trade buffer before and after High-Impact ForexFactory news on the pair's currencies"
+                                        style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem', whiteSpace: 'nowrap' }}
+                                    >
+                                        News Buffer (Mins)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        value={riskForm.news_buffer_mins}
+                                        onChange={e => setRiskForm({ ...riskForm, news_buffer_mins: e.target.value })}
+                                        placeholder="e.g. 30"
+                                        style={{ width: '100%', padding: '0.45rem', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', boxSizing: 'border-box' }}
+                                    />
                                 </div>
                                 <DualUnitInput
                                     label="Max Strategy Drawdown"
