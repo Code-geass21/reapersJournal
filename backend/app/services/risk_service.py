@@ -13,6 +13,7 @@ from app.models.strategy import Strategy, StrategyDeposit, StrategyRule
 from app.models.trade import Trade, TradeExecution
 from app.schemas.strategy import StrategyRiskConfig
 from app.services import pnl_service
+from app.utils.trading_math import calculate_quote_pnl
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ZERO = Decimal("0")
@@ -212,20 +213,24 @@ def get_strategy_risk_status(
     capital_base = current_balance if cfg.capital_base == "current_balance" else net_funding
 
     # 2. Live Open Market Exposure & Unrealized P&L
-    open_trades = [t for t in trades if t.status == "open" and t.id != exclude_trade_id]
-    open_ids = [t.id for t in open_trades]
+    all_open_trades = [t for t in trades if t.status == "open"]
+    open_trades = [t for t in all_open_trades if t.id != exclude_trade_id]
+    all_open_ids = [t.id for t in all_open_trades]
 
     exits_by_trade: Dict[int, Decimal] = defaultdict(lambda: ZERO)
-    if open_ids:
+    exit_execs_by_trade: Dict[int, List[TradeExecution]] = defaultdict(list)
+    if all_open_ids:
         exit_rows = (
             db.query(TradeExecution)
-            .filter(TradeExecution.trade_id.in_(open_ids), TradeExecution.execution_type == "exit")
+            .filter(TradeExecution.trade_id.in_(all_open_ids), TradeExecution.execution_type == "exit")
+            .order_by(TradeExecution.executed_at.asc(), TradeExecution.id.asc())
             .all()
         )
         for ex in exit_rows:
             exits_by_trade[ex.trade_id] += _d(ex.size) or ZERO
+            exit_execs_by_trade[ex.trade_id].append(ex)
 
-    inst_ids = list({t.instrument_id for t in open_trades})
+    inst_ids = list({t.instrument_id for t in all_open_trades})
     if proposed and proposed.get("instrument_id"):
         inst_ids.append(int(proposed["instrument_id"]))
     inst_map: Dict[int, Instrument] = {}
@@ -285,6 +290,27 @@ def get_strategy_risk_status(
         ZERO,
     )
 
+    # Include realized P&L from partial exits executed today / this week on still-open trades
+    for ot in all_open_trades:
+        inst = inst_map.get(ot.instrument_id)
+        tot_ex_sz = exits_by_trade[ot.id]
+        for ex in exit_execs_by_trade[ot.id]:
+            if inst and ex.exchange_rate is not None:
+                q_pnl = Decimal(str(calculate_quote_pnl(
+                    ot.direction, float(ot.entry_price), float(ex.price), float(ex.size), inst.contract_size
+                )))
+                ex_usd = (q_pnl * Decimal(str(ex.exchange_rate))).quantize(CENT, rounding=ROUND_HALF_UP)
+            elif ot.pnl_realized is not None and tot_ex_sz > ZERO:
+                ex_usd = ((_d(ot.pnl_realized) or ZERO) * ((_d(ex.size) or ZERO) / tot_ex_sz)).quantize(CENT, rounding=ROUND_HALF_UP)
+            else:
+                ex_usd = ZERO
+
+            ex_ts = _to_utc(ex.executed_at) or datetime.min.replace(tzinfo=timezone.utc)
+            if ex_ts >= day_start_utc:
+                daily_realized_pnl += ex_usd
+            if ex_ts >= week_start_utc:
+                weekly_realized_pnl += ex_usd
+
     floating_loss = min(ZERO, unrealized_pnl_total)
     daily_effective_pnl = daily_realized_pnl + floating_loss
     weekly_effective_pnl = weekly_realized_pnl + floating_loss
@@ -339,7 +365,7 @@ def get_strategy_risk_status(
 
     # Include partial realized P&L booked on still-open trades
     open_partial_pnl = sum(
-        (_d(ot.pnl_realized) or ZERO for ot in open_trades if ot.pnl_realized is not None),
+        (_d(ot.pnl_realized) or ZERO for ot in all_open_trades if ot.pnl_realized is not None),
         ZERO,
     )
     if open_partial_pnl != ZERO:

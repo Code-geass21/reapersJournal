@@ -185,7 +185,7 @@ export default function TradeDetail() {
     const hasViolations = trade.rule_violations && Object.keys(trade.rule_violations).length > 0;
 
     const exitedSize = (trade.executions || [])
-        .filter(ex => ex.execution_type === 'exit')
+        .filter(ex => ex.execution_type === 'exit' || ex.execution_type === 'scale_out')
         .reduce((sum, ex) => sum + Number(ex.size || 0), 0);
     const remainingOpenSize = trade.status === 'open'
         ? Math.max(0, Number((Number(trade.size) - exitedSize).toFixed(2)))
@@ -219,7 +219,9 @@ export default function TradeDetail() {
                         {trade.pnl_realized > 0 ? '+' : ''}{trade.pnl_realized !== null ? trade.pnl_realized : '0.00'}
                     </div>
                     {trade.status === 'closed' ? (
-                        trade.r_multiple && <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>{trade.r_multiple} R</div>
+                        trade.r_multiple !== null && trade.r_multiple !== undefined && (
+                            <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>{trade.r_multiple} R</div>
+                        )
                     ) : (
                         <Link to={`/journal/${trade.id}/edit`} style={{ display: 'inline-block', marginTop: '0.5rem', background: 'var(--border-color)', color: 'var(--text-primary)', padding: '0.4rem 0.75rem', textDecoration: 'none', borderRadius: '4px', fontSize: '0.75rem' }}>
                             Edit Setup
@@ -235,13 +237,15 @@ export default function TradeDetail() {
                     <div style={{ fontSize: '1.125rem', color: 'var(--text-primary)' }}>{trade.entry_price}</div>
                 </div>
                 <div style={{ background: 'var(--bg-color)', padding: '1rem', borderRadius: '8px', border: trade.status === 'open' ? '1px solid var(--accent)' : 'none' }}>
-                    <div style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Open Size (Lots)</div>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                        {trade.status === 'open' ? 'Open Size (Lots)' : 'Total Size (Lots)'}
+                    </div>
                     <div style={{ fontSize: '1.125rem', color: 'var(--text-primary)', fontWeight: 'bold' }}>
                         {trade.status === 'open' ? remainingOpenSize : trade.size}
                     </div>
                     {trade.status === 'open' && exitedSize > 0 && (
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                            Total: {trade.size}
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                            Exited: {Number(exitedSize.toFixed(2))} / {trade.size} lots
                         </div>
                     )}
                 </div>
@@ -284,26 +288,26 @@ export default function TradeDetail() {
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem' }}>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--text-muted)' }}>Exit Price</label>
-                                    <input type="number" step="any" value={exitPrice} onChange={e => setExitPrice(e.target.value)} required style={{ width: '100%', padding: '0.6rem' }} />
+                                    <input type="number" step="any" value={exitPrice} onChange={e => setExitPrice(e.target.value)} required style={{ width: '100%', padding: '0.6rem', color: 'var(--text-primary)' }} />
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--text-muted)' }}>Size to Close (Max {remainingOpenSize})</label>
-                                    <input type="number" step="0.01" min="0.01" max={remainingOpenSize} value={exitSize} onChange={e => setExitSize(e.target.value)} required style={{ width: '100%', padding: '0.6rem' }} />
+                                    <input type="number" step="0.01" min="0.01" max={remainingOpenSize} value={exitSize} onChange={e => setExitSize(e.target.value)} required style={{ width: '100%', padding: '0.6rem', color: 'var(--text-primary)' }} />
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--text-muted)' }}>Closed / Executed At (IST)</label>
-                                    <input type="datetime-local" value={exitDateTime} onChange={e => setExitDateTime(e.target.value)} required style={{ width: '100%', padding: '0.6rem' }} />
+                                    <input type="datetime-local" value={exitDateTime} onChange={e => setExitDateTime(e.target.value)} required style={{ width: '100%', padding: '0.6rem', color: 'var(--text-primary)' }} />
                                 </div>
                                 <div>
                                     <label title="Optional rollover swap to add on exit (- fee, + credit)" style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--text-muted)' }}>Add Swap ($, optional)</label>
-                                    <input type="number" step="0.01" value={exitSwap} onChange={e => setExitSwap(e.target.value)} placeholder="e.g. -1.20 or +0.50" style={{ width: '100%', padding: '0.6rem' }} />
+                                    <input type="number" step="0.01" value={exitSwap} onChange={e => setExitSwap(e.target.value)} placeholder="e.g. -1.20 or +0.50" style={{ width: '100%', padding: '0.6rem', color: 'var(--text-primary)' }} />
                                 </div>
                             </div>
 
                             <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
                                 <div style={{ flex: 1, minWidth: '220px' }}>
                                     <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--text-muted)' }}>Note (Optional)</label>
-                                    <input type="text" value={exitNote} onChange={e => setExitNote(e.target.value)} placeholder="e.g. Scaled out at resistance / closed at TP" style={{ width: '100%', padding: '0.6rem' }} />
+                                    <input type="text" value={exitNote} onChange={e => setExitNote(e.target.value)} placeholder="e.g. Scaled out at resistance / closed at TP" style={{ width: '100%', padding: '0.6rem', color: 'var(--text-primary)' }} />
                                 </div>
                                 <button type="submit" style={{ background: '#22c55e', color: '#0f172a', padding: '0.65rem 1.4rem', border: 'none', fontWeight: 'bold', cursor: 'pointer', borderRadius: '4px' }}>
                                     Execute Exit

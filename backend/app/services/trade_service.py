@@ -373,12 +373,24 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
         db.rollback()
         raise HTTPException(status_code=400, detail="Cannot change the instrument after partial exits exist.")
 
-    # FIX FOR BUG 51 & 50: Quantize to prevent precision ghosts
+    if update_data.get('status') == 'cancelled' and exits:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Cannot cancel a trade that already has partial exits.")
+
+    # FIX FOR BUG 51 & 50: Quantize to prevent precision ghosts & 0-lot zombie open trades
     if 'size' in update_data:
         new_size = Decimal(str(update_data['size'])).quantize(Decimal('0.01'))
         if new_size < total_exited:
             db.rollback()
             raise HTTPException(status_code=400, detail=f"Cannot reduce total size below already exited amount ({total_exited} lots).")
+        target_status = update_data.get('status', trade.status)
+        if total_exited > Decimal('0') and new_size == total_exited and target_status == 'open':
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot set total size equal to already exited amount ({total_exited} lots) while trade remains open. Close the trade instead."
+            )
+        current_open_size = new_size - total_exited
 
     if trade.status == 'closed':
         # FIX FOR BUG 97: Added stop_loss and take_profit to the forbidden list to lock in historical risk data
@@ -424,6 +436,9 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
 
     # Handle Trade Closure via full form update
     if trade.status == 'open' and update_data.get('status') == 'closed':
+        if current_open_size <= Decimal('0'):
+            db.rollback()
+            raise HTTPException(status_code=400, detail="No remaining open lots to close.")
         if not update_data.get('exit_price'):
             db.rollback()
             raise HTTPException(status_code=400, detail="Exit price is required to close a trade")
@@ -518,7 +533,7 @@ def add_execution(db: Session, user_id: int, trade_id: int, exec_in: TradeExecut
         db.rollback()
         raise HTTPException(status_code=400, detail=f"Cannot add executions to a {trade.status} trade")
 
-    if exec_in.execution_type != 'exit':
+    if exec_in.execution_type not in ('exit', 'scale_out'):
         db.rollback()
         raise HTTPException(status_code=400, detail="Only exit executions can be logged manually.")
 

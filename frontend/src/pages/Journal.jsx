@@ -283,6 +283,14 @@ export default function Journal() {
                         const isLong = trade.direction === 'long';
                         const tradeLiveData = liveData[trade.id];
 
+                        const exitedLots = (trade.executions || [])
+                            .filter(ex => ex.execution_type === 'exit' || ex.execution_type === 'scale_out')
+                            .reduce((sum, ex) => sum + Number(ex.size || 0), 0);
+                        const openLots = trade.status === 'open'
+                            ? Math.max(0, Number((Number(trade.size) - exitedLots).toFixed(2)))
+                            : 0;
+                        const hasPartialExit = trade.status === 'open' && exitedLots > 0;
+
                         return (
                             <div key={trade.id} style={{ background: 'var(--bg-panel)', padding: '1.25rem', borderRadius: '8px', borderLeft: `4px solid ${isLong ? '#22c55e' : '#ef4444'}` }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
@@ -309,11 +317,22 @@ export default function Journal() {
                                         </button>
                                     </div>
                                 </div>
-                                <div style={{ display: 'flex', gap: '2rem', fontSize: '0.875rem' }}>
+                                <div style={{ display: 'flex', gap: '2rem', fontSize: '0.875rem', flexWrap: 'wrap' }}>
                                     <div><span style={{ color: 'var(--text-muted)' }}>Entry:</span> {trade.entry_price}</div>
-                                    <div><span style={{ color: 'var(--text-muted)' }}>Size:</span> {trade.size}</div>
+                                    <div>
+                                        <span style={{ color: 'var(--text-muted)' }}>{hasPartialExit ? 'Open Size:' : 'Size:'}</span>{' '}
+                                        {hasPartialExit ? `${openLots} / ${trade.size}` : trade.size}
+                                    </div>
                                     {trade.stop_loss && <div><span style={{ color: 'var(--text-muted)' }}>SL:</span> {trade.stop_loss}</div>}
                                     {trade.take_profit && <div><span style={{ color: 'var(--text-muted)' }}>TP:</span> {trade.take_profit}</div>}
+                                    {(hasPartialExit || trade.status === 'closed') && trade.pnl_realized !== null && trade.pnl_realized !== undefined && (
+                                        <div>
+                                            <span style={{ color: 'var(--text-muted)' }}>{hasPartialExit ? 'Partial Realized:' : 'Realized P&L:'}</span>{' '}
+                                            <span style={{ fontWeight: 'bold', color: Number(trade.pnl_realized) >= 0 ? '#22c55e' : '#ef4444' }}>
+                                                {Number(trade.pnl_realized) > 0 ? '+' : ''}${Number(trade.pnl_realized).toFixed(2)}
+                                            </span>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         );

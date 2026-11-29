@@ -752,3 +752,86 @@ def test_commission_spread_swap_ledger_and_custom_close_date(client, db, test_us
     assert c2.status_code == 200, c2.text
     # Gross +$500 - $4 comm (spread not deducted) = $496.00
     assert c2.json()["pnl_realized"] == pytest.approx(496.00, abs=0.01)
+
+
+# ---------------- Partial Close Accounting (Dashboard, Risk Daily P&L, Zombie & Cancel Guards) ----------------
+def test_partial_close_accounted_in_dashboard_and_risk_guardrails(client, db, test_user_data):
+    d = test_user_data
+    iid = d["instrument_id"]
+
+    # 1. Create an isolated strategy with $10,000 and a $200 max daily loss hard-block
+    s_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "Partial Close Accounting Test",
+        "market": "FOREX",
+        "funding_mode": "non_systematic",
+        "initial_deposit": 10000.0,
+        "initial_deposit_date": "2026-01-01",
+    })
+    assert s_res.status_code == 200, s_res.text
+    sid = s_res.json()["id"]
+
+    cfg_res = client.put(f"/api/strategies/{sid}/risk-config", headers=d["headers"], json={
+        "capital_base": "current_balance",
+        "enforcement_mode": "block",
+        "max_daily_loss_usd": 200.0,
+    })
+    assert cfg_res.status_code == 200, cfg_res.text
+
+    # 2. Open 1.0 lot EUR/USD-style trade at 1.1000
+    t_res = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0900, "size": 1.0,
+    })
+    assert t_res.status_code == 200, t_res.text
+    tid = t_res.json()["id"]
+
+    # 3. Partial exit 0.5 lots at 1.1050 -> books +$250.00 realized while trade remains OPEN
+    ex1 = client.post(f"/api/trades/{tid}/executions", headers=d["headers"], json={
+        "execution_type": "exit", "price": 1.1050, "size": 0.5, "note": "Partial take profit"
+    })
+    assert ex1.status_code == 200, ex1.text
+    assert ex1.json()["status"] == "open"
+    assert ex1.json()["pnl_realized"] == pytest.approx(250.0, abs=0.01)
+
+    # 4. Dashboard performance MUST account for the +$250 partial realized P&L & equity point
+    dash = client.get(f"/api/dashboard/performance?strategy_ids={sid}", headers=d["headers"])
+    assert dash.status_code == 200, dash.text
+    ddata = dash.json()
+    assert ddata["total_pnl"] == pytest.approx(250.0, abs=0.01)
+    assert len(ddata["equity_curve"]) == 1
+    assert ddata["equity_curve"][0]["cumulative_pnl"] == pytest.approx(250.0, abs=0.01)
+    assert ddata["total_trades"] == 0  # still open, not double-counted as closed
+
+    # 5. Risk status MUST account for today's +$250 partial realized profit
+    rs = client.get(f"/api/strategies/{sid}/risk-status", headers=d["headers"]).json()
+    assert rs["daily"]["realized_pnl_usd"] == pytest.approx(250.0, abs=0.01)
+    assert rs["daily"]["profit_usd"] == pytest.approx(250.0, abs=0.01)
+    assert rs["weekly"]["realized_pnl_usd"] == pytest.approx(250.0, abs=0.01)
+
+    # 6. Zombie 0-lot edit (reducing size to 0.50 while open) and cancelling with partial exits MUST fail (400)
+    z_res = client.put(f"/api/trades/{tid}", headers=d["headers"], json={"size": 0.5})
+    assert z_res.status_code == 400
+    c_res = client.put(f"/api/trades/{tid}", headers=d["headers"], json={"status": "cancelled"})
+    assert c_res.status_code == 400
+
+    # 7. Second partial exit 0.25 lots at a loss (1.0800 -> -$500.00) -> net today = -$250.00 -> triggers $200 daily loss block!
+    ex2 = client.post(f"/api/trades/{tid}/executions", headers=d["headers"], json={
+        "execution_type": "exit", "price": 1.0800, "size": 0.25, "note": "Cut partial at loss"
+    })
+    assert ex2.status_code == 200, ex2.text
+    assert ex2.json()["status"] == "open"
+    assert ex2.json()["pnl_realized"] == pytest.approx(-250.0, abs=0.01)
+
+    rs2 = client.get(f"/api/strategies/{sid}/risk-status", headers=d["headers"]).json()
+    assert rs2["daily"]["loss_usd"] == pytest.approx(250.0, abs=0.01)
+
+    dash2 = client.get(f"/api/dashboard/performance?strategy_ids={sid}", headers=d["headers"]).json()
+    assert dash2["total_pnl"] == pytest.approx(-250.0, abs=0.01)
+    assert dash2["max_drawdown"] == pytest.approx(500.0, abs=0.01)  # peak +250 -> trough -250
+
+    blocked = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0990, "size": 0.05,
+    })
+    assert blocked.status_code == 400
+    assert "daily loss" in blocked.json()["detail"].lower()
