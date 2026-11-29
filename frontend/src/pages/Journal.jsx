@@ -1,14 +1,14 @@
 import { useState, useEffect } from 'react';
-import api from '../utils/api';
+import api, { cachedGet, getCached } from '../utils/api';
 import { Link } from 'react-router-dom';
 import LivePriceBadge from '../components/LivePriceBadge';
 import { useLivePrices } from '../hooks/useLivePrices';
 
 export default function Journal() {
-    const [trades, setTrades] = useState([]);
-    const [strategies, setStrategies] = useState([]);
-    const [instruments, setInstruments] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [trades, setTrades] = useState(() => getCached('/trades/') || []);
+    const [strategies, setStrategies] = useState(() => getCached('/strategies/') || []);
+    const [instruments, setInstruments] = useState(() => getCached('/instruments/?include_inactive=true') || []);
+    const [loading, setLoading] = useState(() => !getCached('/trades/'));
     const [error, setError] = useState('');
 
     // Filters
@@ -17,7 +17,11 @@ export default function Journal() {
 
     // Bulk Import State
     const [showImport, setShowImport] = useState(false);
-    const [importStrategyId, setImportStrategyId] = useState('');
+    const [importStrategyId, setImportStrategyId] = useState(() => {
+        const cachedStrats = getCached('/strategies/') || [];
+        const firstActive = cachedStrats.find(s => s.is_active);
+        return firstActive ? String(firstActive.id) : '';
+    });
     const [importFile, setImportFile] = useState(null);
     const [overrideGuardrails, setOverrideGuardrails] = useState(true);
     const [importing, setImporting] = useState(false);
@@ -32,13 +36,13 @@ export default function Journal() {
         const loadInitialData = async () => {
             try {
                 const [stratRes, instRes] = await Promise.all([
-                    api.get('/strategies/'),
-                    api.get('/instruments/?include_inactive=true')
+                    cachedGet('/strategies/'),
+                    cachedGet('/instruments/?include_inactive=true')
                 ]);
                 setStrategies(stratRes.data);
                 setInstruments(instRes.data);
                 const firstActive = stratRes.data.find(s => s.is_active);
-                if (firstActive) setImportStrategyId(String(firstActive.id));
+                if (firstActive) setImportStrategyId(prev => prev || String(firstActive.id));
             } catch (err) {
                 console.error("Failed to load core data", err);
             }
@@ -49,15 +53,21 @@ export default function Journal() {
     // Fetch trades dynamically based on filters
     useEffect(() => {
         const fetchTrades = async () => {
-            setLoading(true);
-            try {
-                let url = '/trades/';
-                const params = new URLSearchParams();
-                if (filterStrategy) params.append('strategy_id', filterStrategy);
-                if (filterStatus) params.append('status', filterStatus);
-                if (params.toString()) url += `?${params.toString()}`;
+            let url = '/trades/';
+            const params = new URLSearchParams();
+            if (filterStrategy) params.append('strategy_id', filterStrategy);
+            if (filterStatus) params.append('status', filterStatus);
+            if (params.toString()) url += `?${params.toString()}`;
 
-                const tradesRes = await api.get(url);
+            const cached = getCached(url);
+            if (cached) {
+                setTrades(cached);
+            } else {
+                setLoading(true);
+            }
+
+            try {
+                const tradesRes = await cachedGet(url);
                 setTrades(tradesRes.data);
                 setError('');
             } catch (err) {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import api from '../utils/api';
+import api, { cachedGet, getCached } from '../utils/api';
 
 const CATEGORY_COLORS = {
     Trade:      { bg: 'rgba(34, 211, 238, 0.14)', text: '#22d3ee' },
@@ -33,8 +33,9 @@ const formatISTTime = (iso) => {
 };
 
 export default function Logs() {
-    const [logs, setLogs] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const defaultLogsUrl = '/logs/?limit=200&view=friendly';
+    const [logs, setLogs] = useState(() => getCached(defaultLogsUrl) || []);
+    const [loading, setLoading] = useState(() => !getCached(defaultLogsUrl));
     const [error, setError] = useState('');
 
     // Filters & View Mode
@@ -46,17 +47,25 @@ export default function Logs() {
     const [showRawForRow, setShowRawForRow] = useState({});
 
     const fetchLogs = async () => {
-        setLoading(true);
-        try {
-            const params = new URLSearchParams({
-                limit: '200',
-                view: devView ? 'raw' : 'friendly',
-            });
-            if (levelFilter) params.append('level', levelFilter);
-            if (entityFilter) params.append('entity_type', entityFilter);
-            if (searchText.trim()) params.append('search', searchText.trim());
+        const params = new URLSearchParams({
+            limit: '200',
+            view: devView ? 'raw' : 'friendly',
+        });
+        if (levelFilter) params.append('level', levelFilter);
+        if (entityFilter) params.append('entity_type', entityFilter);
+        if (searchText.trim()) params.append('search', searchText.trim());
 
-            const res = await api.get(`/logs/?${params.toString()}`);
+        const url = `/logs/?${params.toString()}`;
+        const cached = getCached(url);
+        if (cached) {
+            setLogs(cached);
+            setLoading(false);
+        } else {
+            setLoading(true);
+        }
+
+        try {
+            const res = await cachedGet(url);
             setLogs(res.data);
             setError('');
         } catch (err) {
@@ -68,6 +77,10 @@ export default function Logs() {
     };
 
     useEffect(() => {
+        if (!searchText.trim()) {
+            fetchLogs();
+            return;
+        }
         const timer = setTimeout(fetchLogs, 200);
         return () => clearTimeout(timer);
     }, [levelFilter, entityFilter, searchText, devView]);

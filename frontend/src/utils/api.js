@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getCached, setCached, invalidateCachePrefix, clearApiCache } from './cache';
 
 const api = axios.create({
     baseURL: '/api',
@@ -22,6 +23,25 @@ api.interceptors.response.use(
             maintenanceAlertShown = false;
             window.dispatchEvent(new Event('maintenance-recovered'));
         }
+
+        // Automatically keep GET cache fresh after any write mutation
+        const method = (response.config?.method || '').toLowerCase();
+        if (['post', 'put', 'patch', 'delete'].includes(method)) {
+            const url = response.config?.url || '';
+            if (url.includes('/trades') || url.includes('/alerts')) {
+                invalidateCachePrefix(['/trades', '/dashboard', '/strategies', '/logs']);
+            } else if (url.includes('/strategies')) {
+                invalidateCachePrefix(['/strategies', '/dashboard', '/logs']);
+            } else if (url.includes('/instruments')) {
+                invalidateCachePrefix(['/instruments', '/logs']);
+            } else if (url.includes('/settings')) {
+                invalidateCachePrefix(['/settings', '/dashboard']);
+            } else if (url.includes('/users')) {
+                invalidateCachePrefix(['/users', '/logs']);
+            } else if (url.includes('/restore')) {
+                clearApiCache();
+            }
+        }
         return response;
     },
     (error) => {
@@ -30,6 +50,7 @@ api.interceptors.response.use(
             if (error.response.status === 401) {
                 const url = error.config.url || '';
                 if (!url.includes('/auth/login')) {
+                    clearApiCache();
                     localStorage.removeItem('token');
                     window.location.href = '/';
                 }
@@ -46,4 +67,11 @@ api.interceptors.response.use(
     }
 );
 
+export async function cachedGet(url, config) {
+    const res = await api.get(url, config);
+    setCached(url, res.data);
+    return res;
+}
+
+export { getCached, setCached, clearApiCache };
 export default api;

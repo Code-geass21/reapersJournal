@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../utils/api';
+import api, { cachedGet, getCached } from '../utils/api';
 
 export default function Strategies() {
-    const [strategies, setStrategies] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [strategies, setStrategies] = useState(() => getCached('/strategies/') || []);
+    const [loading, setLoading] = useState(() => !getCached('/strategies/'));
     const [error, setError] = useState('');
 
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -21,7 +21,7 @@ export default function Strategies() {
 
     const fetchStrategies = async () => {
         try {
-            const res = await api.get('/strategies/');
+            const res = await cachedGet('/strategies/');
             setStrategies(res.data);
         } catch (err) {
             setError('Failed to load strategies.');

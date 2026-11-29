@@ -1,29 +1,30 @@
 import { useState, useEffect, useRef } from 'react';
-import api from '../utils/api';
+import api, { cachedGet, getCached } from '../utils/api';
 import { exportTradesToCSV, exportTradesToPDF, downloadAnalyticsBundle } from '../utils/export';
 import StrategyPicker from '../components/StrategyPicker';
 import { useAuth } from '../hooks/useAuth';
 
 export default function Settings() {
     const [activeTab, setActiveTab] = useState('profile');
-    const [instruments, setInstruments] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const cachedUser = getCached('/users/me');
+    const [instruments, setInstruments] = useState(() => getCached('/instruments/') || []);
+    const [loading, setLoading] = useState(() => !cachedUser);
     const { logout } = useAuth();
 
-    const [allUsers, setAllUsers] = useState([]);
-    const [userRole, setUserRole] = useState('user');
-    const [globalSettings, setGlobalSettings] = useState([]);
+    const [allUsers, setAllUsers] = useState(() => getCached('/users/') || []);
+    const [userRole, setUserRole] = useState(() => cachedUser?.role || 'user');
+    const [globalSettings, setGlobalSettings] = useState(() => getCached('/settings/global') || []);
 
     // Admin Actions State
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [userToDelete, setUserToDelete] = useState(null);
     const [adminPassword, setAdminPassword] = useState('');
 
-    const [profile, setProfile] = useState({ display_name: '' });
+    const [profile, setProfile] = useState(() => ({ display_name: cachedUser?.display_name || '' }));
     const [passwords, setPasswords] = useState({ current_password: '', new_password: '' });
     const [avatarUploading, setAvatarUploading] = useState(false);
 
-    const [preferences, setPreferences] = useState({
+    const [preferences, setPreferences] = useState(() => getCached('/settings/preferences') || {
         theme: 'dark',
         default_strategy_ids: [],
         refresh_secs: 30
@@ -41,7 +42,7 @@ export default function Settings() {
     const fileInputRef = useRef(null);
 
     // Analytics Bundle Export State
-    const [exportStrategies, setExportStrategies] = useState([]);
+    const [exportStrategies, setExportStrategies] = useState(() => getCached('/strategies/') || []);
     const [exportStrategyId, setExportStrategyId] = useState('');
     const [exportStartDate, setExportStartDate] = useState('');
     const [exportEndDate, setExportEndDate] = useState('');
@@ -50,21 +51,28 @@ export default function Settings() {
     useEffect(() => {
         const fetchAll = async () => {
             try {
-                const [instRes, userRes, prefRes] = await Promise.all([
-                    api.get('/instruments/'),
-                    api.get('/users/me'),
-                    api.get('/settings/preferences')
-                ]);
+                const isCachedAdmin = cachedUser?.role === 'admin';
+                const requests = [
+                    cachedGet('/instruments/'),
+                    cachedGet('/users/me'),
+                    cachedGet('/settings/preferences')
+                ];
+                if (isCachedAdmin) {
+                    requests.push(cachedGet('/users/'));
+                }
+
+                const [instRes, userRes, prefRes, usersRes] = await Promise.all(requests);
                 setInstruments(instRes.data);
                 setProfile({ display_name: userRes.data.display_name || '' });
                 setUserRole(userRes.data.role);
+                setPreferences(prefRes.data);
 
-                if (userRes.data.role === 'admin') {
-                    const allUsersRes = await api.get('/users/');
+                if (usersRes) {
+                    setAllUsers(usersRes.data);
+                } else if (userRes.data.role === 'admin') {
+                    const allUsersRes = await cachedGet('/users/');
                     setAllUsers(allUsersRes.data);
                 }
-
-                setPreferences(prefRes.data);
             } catch (err) {
                 console.error('Failed to load settings data', err);
             } finally {
@@ -75,21 +83,21 @@ export default function Settings() {
     }, []);
 
     useEffect(() => {
-        api.get('/strategies/')
+        cachedGet('/strategies/')
             .then(res => setExportStrategies(res.data || []))
             .catch(() => {});
     }, []);
 
     useEffect(() => {
         if (activeTab === 'system' && userRole === 'admin') {
-            api.get('/settings/global').then(res => setGlobalSettings(res.data)).catch(console.error);
+            cachedGet('/settings/global').then(res => setGlobalSettings(res.data)).catch(console.error);
         }
     }, [activeTab, userRole]);
 
     const handleUpdateGlobalSetting = async (key, newValue) => {
         try {
             await api.put(`/settings/global/${key}`, { value: newValue });
-            const res = await api.get('/settings/global');
+            const res = await cachedGet('/settings/global');
             setGlobalSettings(res.data);
             alert('System setting updated successfully.');
         } catch (err) {
@@ -155,7 +163,7 @@ export default function Settings() {
             const payload = { ...newInst, pip_size: parseFloat(newInst.pip_size), contract_size: parseInt(newInst.contract_size) };
             await api.post('/instruments/', payload);
             setNewInst({ symbol: '', provider_symbol: '', market_code: 'FOREX', pip_size: '0.0001', contract_size: 100000, quote_ccy: 'USD' });
-            const res = await api.get('/instruments/');
+            const res = await cachedGet('/instruments/');
             setInstruments(res.data);
         } catch (err) {
             alert(err.response?.data?.detail || 'Failed to add instrument');
@@ -166,7 +174,7 @@ export default function Settings() {
         if (!window.confirm(`Remove ${inst.symbol}? If historical trades use it, it will be archived instead of permanently deleted.`)) return;
         try {
             const res = await api.delete(`/instruments/${inst.id}`);
-            const listRes = await api.get('/instruments/');
+            const listRes = await cachedGet('/instruments/');
             setInstruments(listRes.data);
             if (res.data?.action === 'archived') {
                 alert(res.data.detail);
@@ -234,7 +242,7 @@ export default function Settings() {
     const handleToggleUserStatus = async (user) => {
         try {
             await api.put(`/users/${user.id}`, { is_active: !user.is_active, role: user.role });
-            const res = await api.get('/users/');
+            const res = await cachedGet('/users/');
             setAllUsers(res.data);
         } catch (err) {
             alert(err.response?.data?.detail || 'Status update failed');
@@ -244,7 +252,7 @@ export default function Settings() {
     const handleChangeRole = async (user, newRole) => {
         try {
             await api.put(`/users/${user.id}`, { is_active: user.is_active, role: newRole });
-            const res = await api.get('/users/');
+            const res = await cachedGet('/users/');
             setAllUsers(res.data);
         } catch (err) {
             alert(err.response?.data?.detail || 'Role update failed');
@@ -262,7 +270,7 @@ export default function Settings() {
                 headers: { 'Content-Type': 'multipart/form-data' }
             });
 
-            const res = await api.get('/users/');
+            const res = await cachedGet('/users/');
             setAllUsers(res.data);
             alert('User successfully deleted.');
         } catch (err) {

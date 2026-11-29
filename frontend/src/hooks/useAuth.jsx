@@ -1,5 +1,5 @@
 import { useState, createContext, useContext } from 'react';
-import api from '../utils/api';
+import api, { clearApiCache } from '../utils/api';
 
 const AuthContext = createContext(null);
 
@@ -22,6 +22,7 @@ export const AuthProvider = ({ children }) => {
     };
 
     const logout = () => {
+        clearApiCache();
         setToken(null);
         localStorage.removeItem('token');
     };
