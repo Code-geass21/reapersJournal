@@ -543,15 +543,30 @@ export default function Settings() {
                             Single ZIP containing a formatted 5-tab <strong>Excel report</strong> (Transaction Summary, Full Trade History, Partial Exits, Funding Ledger, Rule Checks), <strong>10 normalized relational CSVs</strong> with quant/session/tilt features, and a <strong>data_dictionary.json</strong>.
                         </p>
 
-                        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-                            <div style={{ flex: '1 1 220px' }}>
-                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'minmax(240px, 1.5fr) repeat(2, minmax(175px, 1fr))',
+                            gap: '1rem',
+                            marginBottom: '1.25rem',
+                            alignItems: 'end'
+                        }}>
+                            <div style={{ minWidth: 0 }}>
+                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.35rem' }}>
                                     Strategy Scope
                                 </label>
                                 <select
                                     value={exportStrategyId}
                                     onChange={e => setExportStrategyId(e.target.value)}
-                                    style={{ width: '100%', padding: '0.5rem' }}
+                                    style={{
+                                        width: '100%',
+                                        height: '38px',
+                                        padding: '0 0.65rem',
+                                        boxSizing: 'border-box',
+                                        background: 'var(--bg-color)',
+                                        color: 'var(--text-primary)',
+                                        border: '1px solid var(--border-color)',
+                                        borderRadius: '4px'
+                                    }}
                                 >
                                     <option value="">All Strategies (Combined + Normalized Rule Checks)</option>
                                     {exportStrategies.map(s => (
@@ -562,27 +577,45 @@ export default function Settings() {
                                 </select>
                             </div>
 
-                            <div style={{ flex: '0 1 160px' }}>
-                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
-                                    From Date (IST, optional)
+                            <div style={{ minWidth: 0 }}>
+                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.35rem', whiteSpace: 'nowrap' }}>
+                                    From Date (IST)
                                 </label>
                                 <input
                                     type="date"
                                     value={exportStartDate}
                                     onChange={e => setExportStartDate(e.target.value)}
-                                    style={{ width: '100%', padding: '0.5rem' }}
+                                    style={{
+                                        width: '100%',
+                                        height: '38px',
+                                        padding: '0 0.65rem',
+                                        boxSizing: 'border-box',
+                                        background: 'var(--bg-color)',
+                                        color: 'var(--text-primary)',
+                                        border: '1px solid var(--border-color)',
+                                        borderRadius: '4px'
+                                    }}
                                 />
                             </div>
 
-                            <div style={{ flex: '0 1 160px' }}>
-                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
-                                    To Date (IST, optional)
+                            <div style={{ minWidth: 0 }}>
+                                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.35rem', whiteSpace: 'nowrap' }}>
+                                    To Date (IST)
                                 </label>
                                 <input
                                     type="date"
                                     value={exportEndDate}
                                     onChange={e => setExportEndDate(e.target.value)}
-                                    style={{ width: '100%', padding: '0.5rem' }}
+                                    style={{
+                                        width: '100%',
+                                        height: '38px',
+                                        padding: '0 0.65rem',
+                                        boxSizing: 'border-box',
+                                        background: 'var(--bg-color)',
+                                        color: 'var(--text-primary)',
+                                        border: '1px solid var(--border-color)',
+                                        borderRadius: '4px'
+                                    }}
                                 />
                             </div>
                         </div>

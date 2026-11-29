@@ -1,4 +1,5 @@
 :root {
+    color-scheme: dark;
     --bg-color: #0f172a;
     --bg-panel: #1e293b;
     --border-color: #334155;
@@ -9,6 +10,7 @@
 }
 
 [data-theme="light"] {
+    color-scheme: light;
     --bg-color: #f1f5f9;
     --bg-panel: #ffffff;
     --border-color: #cbd5e1;
