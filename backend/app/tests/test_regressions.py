@@ -890,3 +890,80 @@ def test_friendly_activity_logs_merge_and_explain_changes(client, db, test_user_
     assert len(friendly_trade_logs) == 1
     assert "Logged New Trade" in friendly_trade_logs[0]["title"]
     assert len(raw_trade_logs) >= 2  # raw view still exposes both api + db_trigger rows
+
+
+# ---------------- Broker Profile, Encrypted Credentials & Live Funding Counts ----------------
+def test_strategy_broker_details_encrypted_password_and_funding_counts(client, db, test_user_data):
+    d = test_user_data
+
+    # 1. Create strategy with initial deposit
+    s_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "Broker Vault Test Strategy",
+        "market": "FOREX",
+        "funding_mode": "non_systematic",
+        "initial_deposit": 5000.0,
+        "initial_deposit_date": "2026-01-01",
+    })
+    assert s_res.status_code == 200, s_res.text
+    sid = s_res.json()["id"]
+
+    # Add a second deposit and a withdrawal to verify live counters
+    client.post(f"/api/strategies/{sid}/deposits", headers=d["headers"], json={
+        "kind": "deposit", "amount": 1000.0, "date": "2026-02-01", "note": "Top up"
+    })
+    client.post(f"/api/strategies/{sid}/deposits", headers=d["headers"], json={
+        "kind": "withdrawal", "amount": 500.0, "date": "2026-03-01", "note": "First payout"
+    })
+
+    # 2. Save broker profile + encrypted password
+    secret_pwd = "MT5_Super$ecret!99"
+    upd = client.put(f"/api/strategies/{sid}/broker-details", headers=d["headers"], json={
+        "broker_details": {
+            "broker_name": "IC Markets",
+            "account_type": "Raw Spread",
+            "leverage": "1:500",
+            "trading_platform": "MT5",
+            "server_name": "ICMarketsSC-Live25",
+            "login_id": "51209481",
+            "regulated_in": "ASIC / FSA",
+            "trust_score": 8.8,
+            "support_phone": "+61 2 8014 4280",
+            "contact_modes": ["Live Chat", "Email", "Phone"],
+            "website_url": "https://www.icmarkets.com",
+        },
+        "broker_password": secret_pwd,
+    })
+    assert upd.status_code == 200, upd.text
+    data = upd.json()
+    assert data["broker_details"]["broker_name"] == "IC Markets"
+    assert data["broker_details"]["trust_score"] == 8.8
+    assert data["has_broker_password"] is True
+    assert secret_pwd not in upd.text  # plaintext never leaked in response
+
+    # Verify DB stores ciphertext, never plaintext
+    enc_val = db.execute(text("SELECT broker_password_enc FROM strategies WHERE id=:s"), {"s": sid}).scalar()
+    assert enc_val and secret_pwd not in enc_val
+
+    # 3. Wrong account password returns 403; correct account password ("testpass") decrypts cleanly
+    bad_rev = client.post(
+        f"/api/strategies/{sid}/broker-credentials/reveal",
+        headers=d["headers"],
+        json={"account_password": "wrong_password"},
+    )
+    assert bad_rev.status_code == 403
+
+    ok_rev = client.post(
+        f"/api/strategies/{sid}/broker-credentials/reveal",
+        headers=d["headers"],
+        json={"account_password": "testpass"},
+    )
+    assert ok_rev.status_code == 200, ok_rev.text
+    assert ok_rev.json()["password"] == secret_pwd
+    assert ok_rev.json()["login_id"] == "51209481"
+
+    # 4. Balance endpoint returns live deposit & withdrawal counts
+    bal = client.get(f"/api/strategies/{sid}/balance", headers=d["headers"]).json()
+    assert bal["deposit_count"] == 2
+    assert bal["withdrawal_count"] == 1
+    assert bal["total_deposited"] == 6000.0
+    assert bal["total_withdrawn"] == 500.0

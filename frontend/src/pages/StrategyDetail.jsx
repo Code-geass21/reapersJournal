@@ -104,7 +104,45 @@ export default function StrategyDetail() {
     const [strategy, setStrategy] = useState(null);
     const [rules, setRules] = useState([]);
     const [deposits, setDeposits] = useState([]);
-    const [balanceData, setBalanceData] = useState({ net_funding: 0, realized_pnl: 0, total_balance: 0 });
+    const [balanceData, setBalanceData] = useState({
+        net_funding: 0, realized_pnl: 0, total_balance: 0,
+        deposit_count: 0, withdrawal_count: 0,
+        total_deposited: 0, total_withdrawn: 0,
+        last_deposit_date: null, last_withdrawal_date: null,
+    });
+
+    const CONTACT_MODES = ['Live Chat', 'Email', 'Phone', 'WhatsApp', 'Telegram', 'Support Ticket'];
+    const [isBrokerOpen, setIsBrokerOpen] = useState(false);
+    const [savingBroker, setSavingBroker] = useState(false);
+    const [brokerForm, setBrokerForm] = useState({
+        broker_name: '',
+        account_type: '',
+        leverage: '',
+        trading_platform: '',
+        server_name: '',
+        account_currency: 'USD',
+        login_id: '',
+        portal_email: '',
+        regulated_in: '',
+        license_number: '',
+        trust_score: '',
+        trust_score_source: '',
+        avg_withdrawal_time: '',
+        prior_deposit_count: '0',
+        prior_withdrawal_count: '0',
+        website_url: '',
+        support_phone: '',
+        support_email: '',
+        support_address: '',
+        contact_modes: [],
+        extra_notes: '',
+        new_broker_password: '',
+    });
+    const [revealedPassword, setRevealedPassword] = useState(null);
+    const [revealPromptOpen, setRevealPromptOpen] = useState(false);
+    const [revealAccountPwd, setRevealAccountPwd] = useState('');
+    const [revealing, setRevealing] = useState(false);
+
     const [riskStatus, setRiskStatus] = useState(null);
     const [isRiskOpen, setIsRiskOpen] = useState(true);
     const [savingRisk, setSavingRisk] = useState(false);
@@ -200,6 +238,32 @@ export default function StrategyDetail() {
                 news_buffer_mins: strVal(rc.news_buffer_mins),
                 max_drawdown: hydrateDual(rc.max_drawdown_pct, rc.max_drawdown_usd, 'pct'),
             });
+
+            const bd = foundStrategy.broker_details || {};
+            setBrokerForm({
+                broker_name: bd.broker_name || '',
+                account_type: bd.account_type || '',
+                leverage: bd.leverage || '',
+                trading_platform: bd.trading_platform || '',
+                server_name: bd.server_name || '',
+                account_currency: bd.account_currency || 'USD',
+                login_id: bd.login_id || '',
+                portal_email: bd.portal_email || '',
+                regulated_in: bd.regulated_in || '',
+                license_number: bd.license_number || '',
+                trust_score: bd.trust_score !== null && bd.trust_score !== undefined ? String(bd.trust_score) : '',
+                trust_score_source: bd.trust_score_source || '',
+                avg_withdrawal_time: bd.avg_withdrawal_time || '',
+                prior_deposit_count: String(bd.prior_deposit_count ?? 0),
+                prior_withdrawal_count: String(bd.prior_withdrawal_count ?? 0),
+                website_url: bd.website_url || '',
+                support_phone: bd.support_phone || '',
+                support_email: bd.support_email || '',
+                support_address: bd.support_address || '',
+                contact_modes: Array.isArray(bd.contact_modes) ? bd.contact_modes : [],
+                extra_notes: bd.extra_notes || '',
+                new_broker_password: '',
+            });
         } catch (err) {
             setError('Failed to load strategy details.');
         } finally {
@@ -215,7 +279,7 @@ export default function StrategyDetail() {
         setIsRuleFormOpen(false);
         setEditingRuleId(null);
         setRuleForm({ rule_type: 'entry', label: '', params: '{}', is_required: true });
-    }
+    };
 
     const handleEditRuleClick = (rule) => {
         setRuleForm({
@@ -226,7 +290,7 @@ export default function StrategyDetail() {
         });
         setEditingRuleId(rule.id);
         setIsRuleFormOpen(true);
-    }
+    };
 
     const handleSaveRule = async (e) => {
         e.preventDefault();
@@ -354,6 +418,84 @@ export default function StrategyDetail() {
         }));
     };
 
+    const toggleContactMode = (mode) => {
+        setBrokerForm(prev => ({
+            ...prev,
+            contact_modes: prev.contact_modes.includes(mode)
+                ? prev.contact_modes.filter(m => m !== mode)
+                : [...prev.contact_modes, mode]
+        }));
+    };
+
+    const handleSaveBrokerDetails = async (e, clearPwd = false) => {
+        if (e) e.preventDefault();
+        setSavingBroker(true);
+        const cleanStr = (v) => (v && String(v).trim() ? String(v).trim() : null);
+        try {
+            const payload = {
+                broker_details: {
+                    broker_name: cleanStr(brokerForm.broker_name),
+                    account_type: cleanStr(brokerForm.account_type),
+                    leverage: cleanStr(brokerForm.leverage),
+                    trading_platform: cleanStr(brokerForm.trading_platform),
+                    server_name: cleanStr(brokerForm.server_name),
+                    account_currency: cleanStr(brokerForm.account_currency) || 'USD',
+                    login_id: cleanStr(brokerForm.login_id),
+                    portal_email: cleanStr(brokerForm.portal_email),
+                    regulated_in: cleanStr(brokerForm.regulated_in),
+                    license_number: cleanStr(brokerForm.license_number),
+                    trust_score: brokerForm.trust_score !== '' ? parseFloat(brokerForm.trust_score) : null,
+                    trust_score_source: cleanStr(brokerForm.trust_score_source),
+                    avg_withdrawal_time: cleanStr(brokerForm.avg_withdrawal_time),
+                    prior_deposit_count: Math.max(0, parseInt(brokerForm.prior_deposit_count || '0', 10) || 0),
+                    prior_withdrawal_count: Math.max(0, parseInt(brokerForm.prior_withdrawal_count || '0', 10) || 0),
+                    website_url: cleanStr(brokerForm.website_url),
+                    support_phone: cleanStr(brokerForm.support_phone),
+                    support_email: cleanStr(brokerForm.support_email),
+                    support_address: cleanStr(brokerForm.support_address),
+                    contact_modes: brokerForm.contact_modes,
+                    extra_notes: cleanStr(brokerForm.extra_notes),
+                },
+                clear_broker_password: clearPwd,
+            };
+            if (!clearPwd && brokerForm.new_broker_password) {
+                payload.broker_password = brokerForm.new_broker_password;
+            }
+            await api.put(`/strategies/${id}/broker-details`, payload);
+            setRevealedPassword(null);
+            await fetchData();
+            alert(clearPwd ? 'Stored broker password cleared.' : 'Broker & account details saved.');
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to save broker details');
+        } finally {
+            setSavingBroker(false);
+        }
+    };
+
+    const handleRevealBrokerPassword = async (e) => {
+        e.preventDefault();
+        setRevealing(true);
+        try {
+            const res = await api.post(`/strategies/${id}/broker-credentials/reveal`, {
+                account_password: revealAccountPwd,
+            });
+            setRevealedPassword(res.data.password);
+            setRevealPromptOpen(false);
+            setRevealAccountPwd('');
+            // Auto-hide after 30 seconds for safety
+            setTimeout(() => setRevealedPassword(null), 30000);
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to reveal broker password');
+        } finally {
+            setRevealing(false);
+        }
+    };
+
+    const totalDepositsCount = (balanceData.deposit_count || 0) + (parseInt(brokerForm.prior_deposit_count || '0', 10) || 0);
+    const totalWithdrawalsCount = (balanceData.withdrawal_count || 0) + (parseInt(brokerForm.prior_withdrawal_count || '0', 10) || 0);
+    const trustNum = brokerForm.trust_score !== '' ? parseFloat(brokerForm.trust_score) : null;
+    const trustColor = trustNum === null ? 'var(--text-muted)' : (trustNum >= 8 ? '#22c55e' : trustNum >= 5 ? '#eab308' : '#ef4444');
+
     const activeCapitalBase = riskForm.capital_base === 'net_funding'
         ? (balanceData?.net_funding || 0)
         : (balanceData?.total_balance || 0);
@@ -432,6 +574,285 @@ export default function StrategyDetail() {
                     </div>
                 </div>
             )}
+
+            {/* Broker, Account & Reliability Profile */}
+            <div style={{ background: 'var(--bg-panel)', padding: '1.25rem 1.5rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                    <div>
+                        <h3 style={{ margin: 0, color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                            <span>Broker, Account &amp; Reliability</span>
+                            {brokerForm.broker_name && (
+                                <span style={{ fontSize: '0.8rem', padding: '0.15rem 0.55rem', borderRadius: '4px', background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}>
+                                    {brokerForm.broker_name}
+                                    {brokerForm.account_type ? ` · ${brokerForm.account_type}` : ''}
+                                    {brokerForm.leverage ? ` · ${brokerForm.leverage}` : ''}
+                                </span>
+                            )}
+                            {trustNum !== null && (
+                                <span style={{ fontSize: '0.78rem', padding: '0.15rem 0.55rem', borderRadius: '4px', background: 'var(--bg-color)', color: trustColor, border: `1px solid ${trustColor}` }}>
+                                    Trust: {trustNum.toFixed(1)} / 10
+                                </span>
+                            )}
+                        </h3>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.3rem', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                            <span>Deposits: <strong style={{ color: '#22c55e' }}>{totalDepositsCount}</strong> ({fmtUsd(balanceData.total_deposited)})</span>
+                            <span>Withdrawals: <strong style={{ color: 'var(--accent)' }}>{totalWithdrawalsCount}</strong> ({fmtUsd(balanceData.total_withdrawn)})</span>
+                            {brokerForm.trading_platform && <span>Platform: <strong>{brokerForm.trading_platform}</strong></span>}
+                            {brokerForm.regulated_in && <span>Regulated: <strong>{brokerForm.regulated_in}</strong></span>}
+                            {brokerForm.website_url && (
+                                <a
+                                    href={brokerForm.website_url.startsWith('http') ? brokerForm.website_url : `https://${brokerForm.website_url}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{ color: 'var(--accent)', textDecoration: 'none' }}
+                                >
+                                    Broker Portal ↗
+                                </a>
+                            )}
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setIsBrokerOpen(!isBrokerOpen)}
+                        style={{ background: 'var(--border-color)', color: 'var(--text-primary)', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: 'pointer' }}
+                    >
+                        {isBrokerOpen ? 'Collapse' : (brokerForm.broker_name ? 'View / Edit Broker' : '+ Add Broker Details')}
+                    </button>
+                </div>
+
+                {isBrokerOpen && (
+                    <form onSubmit={(e) => handleSaveBrokerDetails(e, false)} style={{ marginTop: '1.25rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                        {/* 1. Broker & Account Setup */}
+                        <div>
+                            <h4 style={{ margin: '0 0 0.6rem 0', fontSize: '0.82rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>1. Broker &amp; Account Setup</h4>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Broker Name</label>
+                                    <input value={brokerForm.broker_name} onChange={e => setBrokerForm({ ...brokerForm, broker_name: e.target.value })} placeholder="e.g. IC Markets, Exness" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Account Type</label>
+                                    <input value={brokerForm.account_type} onChange={e => setBrokerForm({ ...brokerForm, account_type: e.target.value })} placeholder="e.g. Raw Spread, ECN, Standard" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Leverage</label>
+                                    <input value={brokerForm.leverage} onChange={e => setBrokerForm({ ...brokerForm, leverage: e.target.value })} placeholder="e.g. 1:100, 1:500" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Trading Platform</label>
+                                    <input value={brokerForm.trading_platform} onChange={e => setBrokerForm({ ...brokerForm, trading_platform: e.target.value })} placeholder="e.g. MT5, cTrader, TradingView" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Server Name</label>
+                                    <input value={brokerForm.server_name} onChange={e => setBrokerForm({ ...brokerForm, server_name: e.target.value })} placeholder="e.g. ICMarketsSC-Live25" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Account Currency</label>
+                                    <input value={brokerForm.account_currency} onChange={e => setBrokerForm({ ...brokerForm, account_currency: e.target.value.toUpperCase() })} placeholder="USD" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 2. Login Credentials (Encrypted at Rest) */}
+                        <div style={{ padding: '0.9rem', background: 'var(--bg-color)', borderRadius: '6px', border: '1px solid var(--border-color)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                                <h4 style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                                    2. Account Credentials (Encrypted in Local DB)
+                                </h4>
+                                {strategy.has_broker_password && (
+                                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                        <span style={{ fontSize: '0.72rem', color: '#22c55e', fontWeight: 'bold' }}>🔒 Password Saved</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (revealedPassword) {
+                                                    setRevealedPassword(null);
+                                                } else {
+                                                    setRevealPromptOpen(v => !v);
+                                                }
+                                            }}
+                                            style={{ background: 'transparent', border: '1px solid var(--accent)', color: 'var(--accent)', fontSize: '0.72rem', padding: '0.2rem 0.55rem', borderRadius: '4px', cursor: 'pointer' }}
+                                        >
+                                            {revealedPassword ? 'Hide' : 'Reveal Password'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (window.confirm('Remove the saved encrypted broker password?')) {
+                                                    handleSaveBrokerDetails(null, true);
+                                                }
+                                            }}
+                                            style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', fontSize: '0.72rem', padding: '0.2rem 0.55rem', borderRadius: '4px', cursor: 'pointer' }}
+                                        >
+                                            Clear
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Trading Login ID / Account #</label>
+                                    <input value={brokerForm.login_id} onChange={e => setBrokerForm({ ...brokerForm, login_id: e.target.value })} placeholder="e.g. 51209481" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Portal Email / Username</label>
+                                    <input value={brokerForm.portal_email} onChange={e => setBrokerForm({ ...brokerForm, portal_email: e.target.value })} placeholder="you@email.com" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                                        {strategy.has_broker_password ? 'Replace Broker Password' : 'Broker / Trading Password'}
+                                    </label>
+                                    <input
+                                        type="password"
+                                        autoComplete="new-password"
+                                        value={brokerForm.new_broker_password}
+                                        onChange={e => setBrokerForm({ ...brokerForm, new_broker_password: e.target.value })}
+                                        placeholder={strategy.has_broker_password ? 'Leave blank to keep existing' : 'Encrypted before saving'}
+                                        style={{ width: '100%', padding: '0.45rem' }}
+                                    />
+                                </div>
+                            </div>
+
+                            {revealPromptOpen && (
+                                <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                                    <input
+                                        type="password"
+                                        value={revealAccountPwd}
+                                        onChange={e => setRevealAccountPwd(e.target.value)}
+                                        placeholder="Enter your Reaper's Journal password to unlock..."
+                                        style={{ flex: '1 1 240px', padding: '0.45rem' }}
+                                    />
+                                    <button
+                                        type="button"
+                                        disabled={revealing || !revealAccountPwd}
+                                        onClick={handleRevealBrokerPassword}
+                                        style={{ background: 'var(--accent)', color: '#0f172a', border: 'none', padding: '0.45rem 0.9rem', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer' }}
+                                    >
+                                        {revealing ? 'Unlocking...' : 'Unlock'}
+                                    </button>
+                                </div>
+                            )}
+
+                            {revealedPassword && (
+                                <div style={{ marginTop: '0.75rem', padding: '0.6rem 0.8rem', background: 'rgba(34, 211, 238, 0.1)', border: '1px solid var(--accent)', borderRadius: '4px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                                    <span style={{ fontFamily: 'monospace', color: 'var(--text-primary)' }}>{revealedPassword}</span>
+                                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                        <button
+                                            type="button"
+                                            onClick={() => navigator.clipboard?.writeText(revealedPassword)}
+                                            style={{ background: 'var(--accent)', color: '#0f172a', border: 'none', padding: '0.25rem 0.6rem', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 'bold', cursor: 'pointer' }}
+                                        >
+                                            Copy
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setRevealedPassword(null)}
+                                            style={{ background: 'transparent', color: 'var(--text-muted)', border: '1px solid var(--border-color)', padding: '0.25rem 0.6rem', borderRadius: '4px', fontSize: '0.75rem', cursor: 'pointer' }}
+                                        >
+                                            Hide
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* 3. Regulation & Reliability */}
+                        <div>
+                            <h4 style={{ margin: '0 0 0.6rem 0', fontSize: '0.82rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>3. Regulation &amp; Reliability</h4>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Regulated In / Regulator</label>
+                                    <input value={brokerForm.regulated_in} onChange={e => setBrokerForm({ ...brokerForm, regulated_in: e.target.value })} placeholder="e.g. ASIC (AU), FCA (UK), FSA" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>License / Reg Number</label>
+                                    <input value={brokerForm.license_number} onChange={e => setBrokerForm({ ...brokerForm, license_number: e.target.value })} placeholder="e.g. AFSL 335692" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Trust Score (0 – 10)</label>
+                                    <input type="number" step="0.1" min="0" max="10" value={brokerForm.trust_score} onChange={e => setBrokerForm({ ...brokerForm, trust_score: e.target.value })} placeholder="e.g. 8.5" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Trust Score Source</label>
+                                    <input value={brokerForm.trust_score_source} onChange={e => setBrokerForm({ ...brokerForm, trust_score_source: e.target.value })} placeholder="e.g. Personal / Trustpilot / WikiFX" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Avg Withdrawal Speed</label>
+                                    <input value={brokerForm.avg_withdrawal_time} onChange={e => setBrokerForm({ ...brokerForm, avg_withdrawal_time: e.target.value })} placeholder="e.g. Instant / 2 hrs / 1-2 days" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label title="Deposits logged in Funding History are counted automatically; add prior count only if you deposited before using Reaper's Journal" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                                        Prior Deposits (Journal: {balanceData.deposit_count || 0})
+                                    </label>
+                                    <input type="number" min="0" value={brokerForm.prior_deposit_count} onChange={e => setBrokerForm({ ...brokerForm, prior_deposit_count: e.target.value })} style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label title="Withdrawals logged in Funding History are counted automatically; add prior count only if you withdrew before using Reaper's Journal" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                                        Prior Withdrawals (Journal: {balanceData.withdrawal_count || 0})
+                                    </label>
+                                    <input type="number" min="0" value={brokerForm.prior_withdrawal_count} onChange={e => setBrokerForm({ ...brokerForm, prior_withdrawal_count: e.target.value })} style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 4. Support & Contact Info */}
+                        <div>
+                            <h4 style={{ margin: '0 0 0.6rem 0', fontSize: '0.82rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>4. Support, Contact &amp; Extra Info</h4>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Website / Portal Link</label>
+                                    <input type="url" value={brokerForm.website_url} onChange={e => setBrokerForm({ ...brokerForm, website_url: e.target.value })} placeholder="https://..." style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Customer Support Phone</label>
+                                    <input value={brokerForm.support_phone} onChange={e => setBrokerForm({ ...brokerForm, support_phone: e.target.value })} placeholder="+44 20 ..." style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Support Email</label>
+                                    <input type="email" value={brokerForm.support_email} onChange={e => setBrokerForm({ ...brokerForm, support_email: e.target.value })} placeholder="support@broker.com" style={{ width: '100%', padding: '0.45rem' }} />
+                                </div>
+                            </div>
+
+                            <div style={{ marginBottom: '0.75rem' }}>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Registered / Support Address</label>
+                                <input value={brokerForm.support_address} onChange={e => setBrokerForm({ ...brokerForm, support_address: e.target.value })} placeholder="Full office / registered address" style={{ width: '100%', padding: '0.45rem' }} />
+                            </div>
+
+                            <div style={{ marginBottom: '0.75rem' }}>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.35rem' }}>Available Contact Modes</label>
+                                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                    {CONTACT_MODES.map(mode => (
+                                        <label key={mode} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', padding: '0.3rem 0.6rem', background: 'var(--bg-color)', borderRadius: '4px', border: '1px solid var(--border-color)', cursor: 'pointer' }}>
+                                            <input type="checkbox" checked={brokerForm.contact_modes.includes(mode)} onChange={() => toggleContactMode(mode)} />
+                                            {mode}
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Other Information / Reliability Notes</label>
+                                <textarea
+                                    value={brokerForm.extra_notes}
+                                    onChange={e => setBrokerForm({ ...brokerForm, extra_notes: e.target.value })}
+                                    placeholder="Slippage notes, weekend spreads, KYC status, account manager name, withdrawal quirks..."
+                                    style={{ width: '100%', minHeight: '75px', padding: '0.5rem' }}
+                                />
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={savingBroker}
+                            style={{ background: 'var(--accent)', color: '#0f172a', padding: '0.65rem 1.25rem', fontWeight: 'bold', border: 'none', borderRadius: '4px', cursor: 'pointer', width: 'fit-content' }}
+                        >
+                            {savingBroker ? 'Saving...' : 'Save Broker & Account Details'}
+                        </button>
+                    </form>
+                )}
+            </div>
 
             {/* Editable Risk & Psychology Guardrails Panel */}
             <div style={{ background: 'var(--bg-panel)', padding: '1.25rem 1.5rem', borderRadius: '8px', marginBottom: '2rem', border: '1px solid var(--border-color)' }}>

@@ -3,6 +3,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from app.database import Base
 
+
 class Strategy(Base):
     __tablename__ = "strategies"
 
@@ -17,6 +18,8 @@ class Strategy(Base):
     start_date = Column(Date)
     is_active = Column(Boolean, default=True)
     risk_config = Column(JSONB, nullable=False, default=dict, server_default='{}')
+    broker_details = Column(JSONB, nullable=False, default=dict, server_default='{}')
+    broker_password_enc = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -27,6 +30,11 @@ class Strategy(Base):
     # Use the string "Trade" for late-binding.
     # The actual class 'Trade' is defined in app.models.trade
     trades = relationship("Trade", back_populates="strategy")
+
+    @property
+    def has_broker_password(self) -> bool:
+        return bool(self.broker_password_enc)
+
 
 class StrategyRule(Base):
     __tablename__ = "strategy_rules"
@@ -42,6 +50,7 @@ class StrategyRule(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     strategy = relationship("Strategy", back_populates="rules")
+
 
 class StrategyDeposit(Base):
     __tablename__ = "strategy_deposits"

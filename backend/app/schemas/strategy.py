@@ -46,6 +46,53 @@ class StrategyRiskConfig(BaseModel):
     max_drawdown_usd: Optional[float] = Field(None, gt=0)
 
 
+# --- Broker & Account Details Schemas ---
+ContactMode = Literal['Live Chat', 'Email', 'Phone', 'WhatsApp', 'Telegram', 'Support Ticket']
+
+
+class BrokerDetails(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+
+    # Broker & Account Setup
+    broker_name: Optional[str] = None
+    account_type: Optional[str] = None          # e.g. Raw Spread, ECN, Standard, Cent, Prop Firm, Demo
+    leverage: Optional[str] = None              # e.g. 1:100, 1:500
+    trading_platform: Optional[str] = None      # e.g. MT5, MT4, cTrader, TradingView, Match-Trader
+    server_name: Optional[str] = None           # e.g. ICMarketsSC-Live25
+    account_currency: Optional[str] = "USD"
+
+    # Credentials (password stored separately & encrypted)
+    login_id: Optional[str] = None              # Trading account / MT5 login ID
+    portal_email: Optional[str] = None          # Client portal login email/username
+
+    # Regulation & Reliability
+    regulated_in: Optional[str] = None          # e.g. ASIC (Australia), FCA (UK), CySEC, FSCA
+    license_number: Optional[str] = None
+    trust_score: Optional[float] = Field(None, ge=0, le=10)
+    trust_score_source: Optional[str] = None    # e.g. Personal / Trustpilot / WikiFX
+    avg_withdrawal_time: Optional[str] = None   # e.g. Instant, 2-4 hrs, 1-2 business days
+    prior_deposit_count: int = Field(0, ge=0)   # Optional count prior to Reaper's Journal
+    prior_withdrawal_count: int = Field(0, ge=0)
+
+    # Support & Contact Details
+    website_url: Optional[str] = None
+    support_phone: Optional[str] = None
+    support_email: Optional[str] = None
+    support_address: Optional[str] = None
+    contact_modes: List[ContactMode] = Field(default_factory=list)
+    extra_notes: Optional[str] = None
+
+
+class StrategyBrokerUpdate(BaseModel):
+    broker_details: BrokerDetails = Field(default_factory=BrokerDetails)
+    broker_password: Optional[str] = None       # Omit or None to keep existing password
+    clear_broker_password: bool = False
+
+
+class BrokerRevealRequest(BaseModel):
+    account_password: str
+
+
 # --- Strategy Rule Schemas ---
 class StrategyRuleBase(BaseModel):
     rule_type: Literal['entry', 'exit', 'risk', 'filter']
@@ -78,10 +125,11 @@ class StrategyBase(BaseModel):
     start_date: Optional[date] = None
     is_active: bool = True
     risk_config: StrategyRiskConfig = Field(default_factory=StrategyRiskConfig)
+    broker_details: BrokerDetails = Field(default_factory=BrokerDetails)
 
-    @field_validator("risk_config", mode="before")
+    @field_validator("risk_config", "broker_details", mode="before")
     @classmethod
-    def _default_risk_config(cls, v):
+    def _default_json_dict(cls, v):
         return v if v is not None else {}
 
 
@@ -94,6 +142,7 @@ class StrategyCreate(StrategyBase):
 class StrategyOut(StrategyBase):
     id: int
     user_id: int
+    has_broker_password: bool = False
 
     class Config:
         from_attributes = True

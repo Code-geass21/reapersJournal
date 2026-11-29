@@ -9,12 +9,14 @@ from app.models.strategy import Strategy, StrategyRule, StrategyDeposit
 from app.models.trade import Trade
 from app.schemas.strategy import (
     StrategyCreate, StrategyOut, StrategyRiskConfig,
+    StrategyBrokerUpdate, BrokerRevealRequest,
     StrategyRuleCreate, StrategyRuleOut, StrategyDepositCreate, StrategyDepositOut,
 )
 from app.api.deps import get_current_user
 from app.models.user import User
 from app.services import trade_service, risk_service, log_service
 from app.schemas.trade import TradeCreate
+from app.utils.security import encrypt_secret, decrypt_secret, verify_password
 
 router = APIRouter(prefix="/strategies", tags=["Strategies"])
 
@@ -132,6 +134,93 @@ def update_strategy_risk_config(
     return strategy
 
 
+@router.put("/{strategy_id}/broker-details", response_model=StrategyOut)
+def update_strategy_broker_details(
+    strategy_id: int,
+    payload: StrategyBrokerUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    strategy = db.query(Strategy).filter(
+        Strategy.id == strategy_id,
+        Strategy.user_id == current_user.id,
+    ).first()
+    if not strategy:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+
+    before_details = strategy.broker_details or {}
+    new_details = payload.broker_details.model_dump()
+    strategy.broker_details = new_details
+
+    password_action = None
+    if payload.clear_broker_password:
+        strategy.broker_password_enc = None
+        password_action = "cleared"
+    elif payload.broker_password is not None and payload.broker_password != "":
+        strategy.broker_password_enc = encrypt_secret(payload.broker_password)
+        password_action = "updated"
+
+    db.flush()
+    log_after = {**new_details}
+    if password_action:
+        log_after["broker_password_status"] = password_action
+
+    log_service.write(
+        db,
+        action="strategy.update_broker_details",
+        user_id=current_user.id,
+        entity_type="strategy",
+        entity_id=strategy.id,
+        before=before_details,
+        after=log_after,
+    )
+    db.commit()
+    db.refresh(strategy)
+    return strategy
+
+
+@router.post("/{strategy_id}/broker-credentials/reveal")
+def reveal_strategy_broker_password(
+    strategy_id: int,
+    body: BrokerRevealRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    strategy = db.query(Strategy).filter(
+        Strategy.id == strategy_id,
+        Strategy.user_id == current_user.id,
+    ).first()
+    if not strategy:
+        raise HTTPException(status_code=404, detail="Strategy not found")
+
+    # Return 403 (not 401) so the frontend doesn't log the user out on a typo
+    if not verify_password(body.account_password, current_user.password_hash):
+        raise HTTPException(status_code=403, detail="Incorrect account password.")
+
+    if not strategy.broker_password_enc:
+        return {"login_id": (strategy.broker_details or {}).get("login_id"), "password": None}
+
+    try:
+        plaintext = decrypt_secret(strategy.broker_password_enc)
+    except ValueError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    log_service.write(
+        db,
+        action="strategy.reveal_broker_password",
+        user_id=current_user.id,
+        entity_type="strategy",
+        entity_id=strategy.id,
+        after={"broker_name": (strategy.broker_details or {}).get("broker_name")},
+    )
+    db.commit()
+    return {
+        "login_id": (strategy.broker_details or {}).get("login_id"),
+        "portal_email": (strategy.broker_details or {}).get("portal_email"),
+        "password": plaintext,
+    }
+
+
 @router.get("/{strategy_id}/risk-status")
 def get_strategy_risk_status(
     strategy_id: int,
@@ -237,8 +326,6 @@ def get_strategy_rules(
 
     return db.query(StrategyRule).filter(StrategyRule.strategy_id == strategy_id).order_by(StrategyRule.sort_order).all()
 
-
-# backend/app/api/strategies.py
 
 @router.post("/{strategy_id}/rules", response_model=StrategyRuleOut)
 def create_strategy_rule(
@@ -425,7 +512,12 @@ def get_strategy_balance(
         raise HTTPException(status_code=404, detail="Strategy not found")
 
     deposits = db.query(StrategyDeposit).filter(StrategyDeposit.strategy_id == strategy_id).all()
-    net_funding = sum([float(d.amount) if d.kind == 'deposit' else -float(d.amount) for d in deposits])
+    dep_rows = [d for d in deposits if d.kind == 'deposit']
+    wd_rows = [d for d in deposits if d.kind == 'withdrawal']
+
+    total_deposited = sum(float(d.amount) for d in dep_rows)
+    total_withdrawn = sum(float(d.amount) for d in wd_rows)
+    net_funding = total_deposited - total_withdrawn
 
     # FIX FOR BUG 34: Removed Trade.status == 'closed'
     # to include P&L booked from open partial exits.
@@ -437,5 +529,11 @@ def get_strategy_balance(
     return {
         "net_funding": net_funding,
         "realized_pnl": float(realized_pnl),
-        "total_balance": net_funding + float(realized_pnl)
+        "total_balance": net_funding + float(realized_pnl),
+        "deposit_count": len(dep_rows),
+        "withdrawal_count": len(wd_rows),
+        "total_deposited": total_deposited,
+        "total_withdrawn": total_withdrawn,
+        "last_deposit_date": max((d.date.isoformat() for d in dep_rows), default=None),
+        "last_withdrawal_date": max((d.date.isoformat() for d in wd_rows), default=None),
     }

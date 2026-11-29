@@ -15,6 +15,7 @@ IGNORED_FIELDS = {
     "created_at",
     "updated_at",
     "password_hash",
+    "broker_password_enc",
     "swap_entries",
     "initial_stop_loss",
 }
@@ -211,6 +212,10 @@ def _diff_dicts(
             changes.extend(_diff_dicts(old_v or {}, new_v or {}, ctx, is_risk_config=True))
             continue
 
+        if key == "broker_details" and (isinstance(old_v, dict) or isinstance(new_v, dict)):
+            changes.extend(_diff_dicts(old_v or {}, new_v or {}, ctx))
+            continue
+
         if _values_equal(old_v, new_v):
             continue
 
@@ -405,6 +410,17 @@ def _describe_entry(
                 summary = preview + (f" (+{len(changes) - 3} more)" if len(changes) > 3 else "")
             else:
                 summary = "Saved guardrail settings with no changes."
+        elif action == "strategy.update_broker_details":
+            title = f"Updated Broker & Account ({strat_name})"
+            changes = _diff_dicts(before, after, ctx)
+            if changes:
+                preview = ", ".join(f"{c['field']}: {c['before']} → {c['after']}" for c in changes[:3])
+                summary = preview + (f" (+{len(changes) - 3} more)" if len(changes) > 3 else "")
+            else:
+                summary = "Saved broker & account details with no changes."
+        elif action == "strategy.reveal_broker_password":
+            title = f"Viewed Broker Password ({strat_name})"
+            summary = "Verified account password to reveal encrypted credentials."
         elif action == "trade.bulk_import":
             cnt = (after or {}).get("imported_count", 0)
             closed_c = (after or {}).get("closed_count", 0)
