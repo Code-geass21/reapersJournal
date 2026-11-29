@@ -1,3 +1,7 @@
+*, *::before, *::after {
+box-sizing: border-box;
+}
+
 :root {
     color-scheme: dark;
     --bg-color: #0f172a;
@@ -17,7 +21,7 @@
     --text-primary: #0f172a;
     --text-secondary: #334155;
     --text-muted: #64748b;
-    --accent: #0284c7; /* Darker blue for contrast on white backgrounds */
+    --accent: #0284c7;
 }
 
 body {
@@ -29,6 +33,32 @@ body {
 
 .container {
     padding: 2rem;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+select,
+textarea {
+    background-color: var(--bg-color);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    line-height: 1.25;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 /* Smooth transitions for theme toggle */
