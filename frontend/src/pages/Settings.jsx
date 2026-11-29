@@ -101,6 +101,7 @@ export default function Settings() {
         e.preventDefault();
         try {
             await api.put('/users/me', profile);
+            window.dispatchEvent(new Event('profile-updated'));
             alert('Profile updated');
         } catch (err) {
             alert(err.response?.data?.detail || 'Update failed');

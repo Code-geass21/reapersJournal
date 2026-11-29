@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useTheme } from '../hooks/useTheme';
+import { useAuth } from '../hooks/useAuth';
 import api from '../utils/api';
 
 function ReaperShadowBackdrop({ isDark }) {
@@ -13,26 +14,26 @@ function ReaperShadowBackdrop({ isDark }) {
                 left: '50%',
                 top: '50%',
                 transform: 'translate(-50%, -52%)',
-                width: '58px',
-                height: '58px',
-                opacity: isDark ? 0.28 : 0.16,
+                width: '92px',
+                height: '92px',
+                opacity: isDark ? 0.36 : 0.18,
                 pointerEvents: 'none',
                 zIndex: 0,
                 filter: isDark
-                    ? 'drop-shadow(0 0 6px rgba(34, 211, 238, 0.55))'
-                    : 'drop-shadow(0 2px 4px rgba(15, 23, 42, 0.35))'
+                    ? 'drop-shadow(0 0 10px rgba(34, 211, 238, 0.55))'
+                    : 'drop-shadow(0 2px 6px rgba(15, 23, 42, 0.35))'
             }}
         >
             {/* Scythe staff */}
             <path
-                d="M52 10 L14 60"
+                d="M53 9 L13 61"
                 stroke="var(--accent)"
                 strokeWidth="2.6"
                 strokeLinecap="round"
             />
             {/* Curved scythe blade */}
             <path
-                d="M52 10 C40 3 22 5 9 16 C21 12 36 12 47 18 Z"
+                d="M53 9 C40 2 21 4 8 16 C20 11 36 11 48 18 Z"
                 fill="var(--accent)"
             />
             {/* Hoodie & shoulders silhouette */}
@@ -56,12 +57,34 @@ function ReaperShadowBackdrop({ isDark }) {
     );
 }
 
+function ExitDoorIcon() {
+    return (
+        <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            style={{ display: 'block' }}
+        >
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+        </svg>
+    );
+}
+
 export default function Sidebar() {
     const { theme, toggleTheme } = useTheme();
+    const { logout } = useAuth();
     const [profile, setProfile] = useState(null);
     const [avatarUrl, setAvatarUrl] = useState(null);
+    const avatarUrlRef = useRef(null);
 
-    // FIX FOR BUG 27: Extract loading logic into a reusable function
     const loadProfile = async () => {
         try {
             if (!localStorage.getItem('token')) return;
@@ -70,20 +93,19 @@ export default function Sidebar() {
             setProfile(res.data);
 
             if (res.data.avatar_attachment_id) {
-                // Ensure we don't cache the old image by appending a timestamp query
                 const timestamp = new Date().getTime();
-
                 const avatarRes = await api.get(
                     `/attachments/${res.data.avatar_attachment_id}/file?t=${timestamp}`,
                     { responseType: 'blob' }
                 );
 
-                // Cleanup old object URL to prevent memory leaks
-                if (avatarUrl) {
-                    URL.revokeObjectURL(avatarUrl);
+                if (avatarUrlRef.current) {
+                    URL.revokeObjectURL(avatarUrlRef.current);
                 }
 
-                setAvatarUrl(URL.createObjectURL(avatarRes.data));
+                const nextUrl = URL.createObjectURL(avatarRes.data);
+                avatarUrlRef.current = nextUrl;
+                setAvatarUrl(nextUrl);
             }
         } catch (err) {
             console.error("Failed to load profile", err);
@@ -93,22 +115,22 @@ export default function Sidebar() {
     useEffect(() => {
         loadProfile();
 
-        // Listen for a custom event emitted by the Settings page
-        const handleAvatarUpdate = () => {
+        const handleProfileRefresh = () => {
             loadProfile();
         };
 
-        window.addEventListener('avatar-updated', handleAvatarUpdate);
+        window.addEventListener('avatar-updated', handleProfileRefresh);
+        window.addEventListener('profile-updated', handleProfileRefresh);
 
         return () => {
-            window.removeEventListener('avatar-updated', handleAvatarUpdate);
-
-            // Final cleanup of the blob URL
-            if (avatarUrl) URL.revokeObjectURL(avatarUrl);
+            window.removeEventListener('avatar-updated', handleProfileRefresh);
+            window.removeEventListener('profile-updated', handleProfileRefresh);
+            if (avatarUrlRef.current) {
+                URL.revokeObjectURL(avatarUrlRef.current);
+            }
         };
     }, []);
 
-    // Keep linkStyle exactly as it is
     const linkStyle = ({ isActive }) => ({
         display: 'block',
         padding: '0.75rem 1rem',
@@ -121,82 +143,45 @@ export default function Sidebar() {
         transition: 'background 0.2s, color 0.2s'
     });
 
+    const displayName = profile?.display_name?.trim() || profile?.username || 'User';
+
     return (
         <aside style={{
             width: '250px',
             flexShrink: 0,
             background: 'var(--bg-panel)',
-            padding: '2rem 1rem',
+            padding: '1.5rem 1rem 1.25rem',
             display: 'flex',
             flexDirection: 'column',
             borderRight: '1px solid var(--border-color)',
             height: '100vh',
             boxSizing: 'border-box'
         }}>
-            {/* Header with DP + Brand over Shadowed Reaper */}
+            {/* Brand Header over Larger Shadowed Reaper */}
             <div style={{
+                position: 'relative',
+                minHeight: '84px',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.65rem',
-                marginBottom: '2rem',
-                padding: '0 0.25rem'
+                justifyContent: 'center',
+                marginBottom: '1.5rem',
+                overflow: 'visible'
             }}>
-                {avatarUrl ? (
-                    <img
-                        src={avatarUrl}
-                        alt="Avatar"
-                        style={{
-                            width: '36px',
-                            height: '36px',
-                            flexShrink: 0,
-                            borderRadius: '50%',
-                            objectFit: 'cover',
-                            position: 'relative',
-                            zIndex: 1
-                        }}
-                    />
-                ) : (
-                    <div style={{
-                        width: '36px',
-                        height: '36px',
-                        flexShrink: 0,
-                        borderRadius: '50%',
-                        background: 'var(--border-color)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--text-primary)',
-                        fontWeight: 'bold',
-                        position: 'relative',
-                        zIndex: 1
-                    }}>
-                        {profile?.display_name?.charAt(0) ||
-                            profile?.username?.charAt(0) || 'U'}
-                    </div>
-                )}
-
-                <div style={{
+                <ReaperShadowBackdrop isDark={theme === 'dark'} />
+                <h2 style={{
                     position: 'relative',
-                    flex: 1,
-                    minHeight: '44px',
-                    display: 'flex',
-                    alignItems: 'center'
+                    zIndex: 1,
+                    color: 'var(--accent)',
+                    margin: 0,
+                    fontSize: '1.22rem',
+                    letterSpacing: '0.4px',
+                    whiteSpace: 'nowrap',
+                    textShadow: theme === 'dark'
+                        ? '0 2px 10px rgba(2, 6, 23, 0.98)'
+                        : '0 1px 6px rgba(255, 255, 255, 0.95)'
                 }}>
-                    <ReaperShadowBackdrop isDark={theme === 'dark'} />
-                    <h2 style={{
-                        position: 'relative',
-                        zIndex: 1,
-                        color: 'var(--accent)',
-                        margin: 0,
-                        fontSize: '1.125rem',
-                        whiteSpace: 'nowrap',
-                        textShadow: theme === 'dark'
-                            ? '0 2px 8px rgba(2, 6, 23, 0.95)'
-                            : '0 1px 4px rgba(255, 255, 255, 0.9)'
-                    }}>
-                        Reaper's Journal
-                    </h2>
-                </div>
+                    Reaper's Journal
+                </h2>
             </div>
 
             <nav style={{ flex: 1 }}>
@@ -208,34 +193,144 @@ export default function Sidebar() {
                 <NavLink to="/help" style={linkStyle}>Help</NavLink>
             </nav>
 
+            {/* Footer: Profile + Theme + Logout */}
             <div style={{
                 marginTop: 'auto',
                 borderTop: '1px solid var(--border-color)',
                 paddingTop: '1rem',
                 display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
+                flexDirection: 'column',
+                gap: '0.75rem'
             }}>
-                <span style={{
-                    color: 'var(--text-muted)',
-                    fontSize: '0.875rem'
+                {/* Profile Picture + Display Name */}
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    padding: '0.45rem 0.5rem',
+                    background: 'var(--bg-color)',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border-color)'
                 }}>
-                    Theme
-                </span>
+                    {avatarUrl ? (
+                        <img
+                            src={avatarUrl}
+                            alt="Avatar"
+                            style={{
+                                width: '34px',
+                                height: '34px',
+                                flexShrink: 0,
+                                borderRadius: '50%',
+                                objectFit: 'cover'
+                            }}
+                        />
+                    ) : (
+                        <div style={{
+                            width: '34px',
+                            height: '34px',
+                            flexShrink: 0,
+                            borderRadius: '50%',
+                            background: 'var(--border-color)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: 'var(--text-primary)',
+                            fontWeight: 'bold',
+                            fontSize: '0.9rem'
+                        }}>
+                            {displayName.charAt(0).toUpperCase()}
+                        </div>
+                    )}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                            title={displayName}
+                            style={{
+                                color: 'var(--text-primary)',
+                                fontWeight: 'bold',
+                                fontSize: '0.875rem',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis'
+                            }}
+                        >
+                            {displayName}
+                        </div>
+                        {profile?.display_name && profile?.username && (
+                            <div style={{
+                                color: 'var(--text-muted)',
+                                fontSize: '0.72rem',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis'
+                            }}>
+                                @{profile.username}
+                            </div>
+                        )}
+                    </div>
+                </div>
 
-                <button
-                    onClick={toggleTheme}
-                    style={{
-                        background: 'var(--border-color)',
-                        border: 'none',
-                        color: 'var(--text-primary)',
-                        padding: '0.25rem 0.5rem',
-                        borderRadius: '4px',
-                        cursor: 'pointer'
-                    }}
-                >
-                    {theme === 'dark' ? '🌙' : '☀️'}
-                </button>
+                {/* Theme Toggle Row */}
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0 0.25rem'
+                }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+                        Theme
+                    </span>
+                    <button
+                        type="button"
+                        onClick={toggleTheme}
+                        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                        style={{
+                            width: '34px',
+                            height: '30px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: 'var(--border-color)',
+                            border: 'none',
+                            color: 'var(--text-primary)',
+                            borderRadius: '4px',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        {theme === 'dark' ? '🌙' : '☀️'}
+                    </button>
+                </div>
+
+                {/* Logout Row (Exit Door right below Theme Toggle) */}
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0 0.25rem'
+                }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+                        Logout
+                    </span>
+                    <button
+                        type="button"
+                        onClick={logout}
+                        title="Logout"
+                        aria-label="Logout"
+                        style={{
+                            width: '34px',
+                            height: '30px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: 'rgba(239, 68, 68, 0.14)',
+                            border: '1px solid rgba(239, 68, 68, 0.4)',
+                            color: '#ef4444',
+                            borderRadius: '4px',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        <ExitDoorIcon />
+                    </button>
+                </div>
             </div>
         </aside>
     );
