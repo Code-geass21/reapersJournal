@@ -1,6 +1,13 @@
-from pydantic import BaseModel
-from typing import Optional, Dict, Any
 from datetime import datetime
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel
+
+
+class LogFieldChange(BaseModel):
+    field: str
+    before: str
+    after: str
+
 
 class LogOut(BaseModel):
     id: int
@@ -15,6 +22,14 @@ class LogOut(BaseModel):
     source: str
     error_text: Optional[str] = None
     request_id: Optional[str] = None
+
+    # User-friendly activity fields
+    category: str = "System"
+    title: str = ""
+    summary: str = ""
+    entity_label: str = "—"
+    actor: Optional[str] = None
+    changes: List[LogFieldChange] = []
 
     class Config:
         from_attributes = True

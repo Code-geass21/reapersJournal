@@ -835,3 +835,58 @@ def test_partial_close_accounted_in_dashboard_and_risk_guardrails(client, db, te
     })
     assert blocked.status_code == 400
     assert "daily loss" in blocked.json()["detail"].lower()
+
+
+# ---------------- User-Friendly Activity Logs & Diff Merging ----------------
+def test_friendly_activity_logs_merge_and_explain_changes(client, db, test_user_data):
+    d = test_user_data
+    iid = d["instrument_id"]
+
+    # 1. Create a strategy and update its risk guardrails
+    s_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "Friendly Log Strategy",
+        "market": "FOREX",
+        "funding_mode": "non_systematic",
+    })
+    assert s_res.status_code == 200, s_res.text
+    sid = s_res.json()["id"]
+
+    rc_res = client.put(f"/api/strategies/{sid}/risk-config", headers=d["headers"], json={
+        "capital_base": "current_balance",
+        "enforcement_mode": "block",
+        "max_risk_pct_per_trade": 1.5,
+        "max_trades_per_day": 3,
+    })
+    assert rc_res.status_code == 200, rc_res.text
+
+    # 2. Friendly logs filtered by entity_type=strategy MUST return human-readable guardrail diff
+    strat_logs = client.get("/api/logs/?entity_type=strategy&view=friendly", headers=d["headers"])
+    assert strat_logs.status_code == 200, strat_logs.text
+    entries = strat_logs.json()
+    guard_entry = next((e for e in entries if e["entity_id"] == sid and "Risk Guardrails" in e["title"]), None)
+    assert guard_entry is not None
+    assert guard_entry["entity_label"] == "Friendly Log Strategy"
+    changed_fields = {c["field"]: (c["before"], c["after"]) for c in guard_entry["changes"]}
+    assert changed_fields["Max Risk / Trade (%)"] == ("None", "1.50%")
+    assert changed_fields["Max Trades / Day"] == ("None", "3")
+    assert changed_fields["Enforcement Mode"] == ("Soft Warning", "Hard Block")
+
+    # 3. Create a trade -> friendly mode merges trade.create + db_trigger.insert into 1 entry
+    t_res = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0950, "size": 0.10,
+    })
+    assert t_res.status_code == 200, t_res.text
+    tid = t_res.json()["id"]
+
+    friendly_trade_logs = [
+        e for e in client.get("/api/logs/?entity_type=trade&view=friendly", headers=d["headers"]).json()
+        if e["entity_id"] == tid
+    ]
+    raw_trade_logs = [
+        e for e in client.get("/api/logs/?entity_type=trade&view=raw", headers=d["headers"]).json()
+        if e["entity_id"] == tid
+    ]
+    assert len(friendly_trade_logs) == 1
+    assert "Logged New Trade" in friendly_trade_logs[0]["title"]
+    assert len(raw_trade_logs) >= 2  # raw view still exposes both api + db_trigger rows
