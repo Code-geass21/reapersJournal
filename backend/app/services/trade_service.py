@@ -206,6 +206,13 @@ def create_trade(db: Session, user_id: int, trade_in: TradeCreate) -> Trade:
 
     trade_data = trade_in.model_dump(exclude={"condition_checks", "initial_execution"})
 
+    opened_at = trade_in.opened_at
+    if opened_at is not None:
+        opened_at = opened_at.replace(tzinfo=timezone.utc) if opened_at.tzinfo is None else opened_at.astimezone(timezone.utc)
+    else:
+        opened_at = datetime.now(timezone.utc)
+    trade_data['opened_at'] = opened_at
+
     # FIX FOR BUG 52 & 69: Record initial risk safely without checking missing schema fields
     if trade_in.stop_loss:
         trade_data['initial_stop_loss'] = trade_in.stop_loss
@@ -248,7 +255,7 @@ def create_trade(db: Session, user_id: int, trade_in: TradeCreate) -> Trade:
             execution_type='entry',
             price=trade_in.entry_price,
             size=trade_in.size,
-            executed_at=datetime.now(timezone.utc)
+            executed_at=opened_at
         )
     db.add(new_execution)
 
@@ -334,7 +341,11 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
     # FIX FOR BUG 72: lock FX rates of older exits BEFORE anything on the trade is changed
     _freeze_legacy_rates(db, trade, db.query(Instrument).filter(Instrument.id == trade.instrument_id).first())
 
-    if trade.status == 'open' and ('entry_price' in update_data or 'size' in update_data):
+    if 'opened_at' in update_data and update_data['opened_at'] is not None:
+        dt_open = update_data['opened_at']
+        update_data['opened_at'] = dt_open.replace(tzinfo=timezone.utc) if dt_open.tzinfo is None else dt_open.astimezone(timezone.utc)
+
+    if trade.status == 'open' and ('entry_price' in update_data or 'size' in update_data or 'opened_at' in update_data):
         entry_exec = db.query(TradeExecution).filter(
             TradeExecution.trade_id == trade.id,
             TradeExecution.execution_type == 'entry'
@@ -345,6 +356,8 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
                 entry_exec.price = update_data['entry_price']
             if 'size' in update_data:
                 entry_exec.size = update_data['size']
+            if 'opened_at' in update_data and update_data['opened_at'] is not None:
+                entry_exec.executed_at = update_data['opened_at']
 
     # Handle Trade Closure via full form update
     if trade.status == 'open' and update_data.get('status') == 'closed':

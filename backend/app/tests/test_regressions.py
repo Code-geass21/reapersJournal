@@ -547,3 +547,118 @@ def test_withdrawal_does_not_create_fake_drawdown(client, db, test_user_data):
     assert rs3["capital"]["current_balance_usd"] == 4000.0
     assert rs3["psychology"]["drawdown_usd"] == 1000.0
     assert rs3["psychology"]["drawdown_pct"] == pytest.approx(11.11, abs=0.02)
+
+
+# ---------------- Custom opened_at & Bulk Excel Template + Import (Guardrail Override) ----------------
+def test_custom_opened_at_and_bulk_excel_import_overrides_guardrails(client, db, test_user_data):
+    import io
+    from openpyxl import load_workbook
+
+    d = test_user_data
+    iid = d["instrument_id"]
+    inst_sym = db.execute(text("SELECT symbol FROM instruments WHERE id=:i"), {"i": iid}).scalar()
+
+    # 1. Create a strategy with strict HARD BLOCK guardrails (max 1 trade/day, 0.5% max risk) + 1 rule
+    s_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "Bulk Import Test Strategy",
+        "market": "FOREX",
+        "funding_mode": "non_systematic",
+        "initial_deposit": 10000.0,
+        "initial_deposit_date": "2026-01-01",
+    })
+    assert s_res.status_code == 200, s_res.text
+    sid = s_res.json()["id"]
+
+    rule_res = client.post(f"/api/strategies/{sid}/rules", headers=d["headers"], json={
+        "rule_type": "entry", "label": "HTF Structure Clean", "is_required": True, "params": {}
+    })
+    assert rule_res.status_code == 200, rule_res.text
+    rule_id = rule_res.json()["id"]
+
+    cfg_res = client.put(f"/api/strategies/{sid}/risk-config", headers=d["headers"], json={
+        "capital_base": "current_balance",
+        "enforcement_mode": "block",
+        "max_trades_per_day": 1,
+        "max_risk_pct_per_trade": 0.5,
+    })
+    assert cfg_res.status_code == 200, cfg_res.text
+
+    # 2. Create a single trade with a custom past opened_at (IST) -> verify trade + entry execution match
+    custom_open = "2026-10-15T09:30:00+05:30"  # 04:00:00 UTC
+    t_custom = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0998, "size": 0.10,
+        "opened_at": custom_open,
+    })
+    assert t_custom.status_code == 200, t_custom.text
+    assert t_custom.json()["opened_at"].startswith("2026-10-15T04:00:00")
+    entry_exec = t_custom.json()["executions"][0]
+    assert entry_exec["executed_at"].startswith("2026-10-15T04:00:00")
+
+    # 3. Download strategy-specific Excel template -> verify dynamic rule column exists
+    tpl_res = client.get(f"/api/trades/import-template?strategy_id={sid}", headers=d["headers"])
+    assert tpl_res.status_code == 200, tpl_res.text
+    wb = load_workbook(io.BytesIO(tpl_res.content))
+    assert "Trades_Import" in wb.sheetnames
+    assert "Instructions_&_Reference" in wb.sheetnames
+
+    ws = wb["Trades_Import"]
+    headers = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
+    assert f"Rule [{rule_id}]: HTF Structure Clean" in headers
+
+    # 4. Fill 3 historical trades on the same day (2 closed, 1 open), exceeding max_trades_per_day=1 & max_risk=0.5%
+    ws.append([
+        "2026-10-10 10:00", inst_sym, "long", 1.0, 1.1000, 1.0950, 1.1100,
+        "closed", 1.1100, "2026-10-10 12:30", 5.0, "", "calm", "breakout,london", "Trade 1", "PASS"
+    ])
+    ws.append([
+        "2026-10-10 14:00", inst_sym, "short", 1.0, 1.1200, 1.1250, 1.1100,
+        "closed", 1.1250, "2026-10-10 15:00", 0.0, "", "fomo", "revenge", "Trade 2", "FAIL"
+    ])
+    ws.append([
+        "2026-10-10 16:00", inst_sym, "long", 0.5, 1.1050, 1.1000, 1.1150,
+        "open", "", "", 0.0, "", "calm", "swing", "Trade 3 open", "PASS"
+    ])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    # 5. Upload with override_guardrails=true -> MUST succeed despite Hard Block daily limit & risk cap
+    imp_res = client.post(
+        "/api/trades/import",
+        headers=d["headers"],
+        data={"strategy_id": str(sid), "override_guardrails": "true"},
+        files={"file": ("filled.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert imp_res.status_code == 200, imp_res.text
+    body = imp_res.json()
+    assert body["imported_count"] == 3
+    assert body["closed_count"] == 2
+    assert body["open_count"] == 1
+
+    # Verify imported P&L (+1000 - $5 fees = +995.0, and -500.0) & condition checks persisted
+    trades_list = client.get(f"/api/trades/?strategy_id={sid}", headers=d["headers"]).json()
+    by_note = {t.get("notes"): t for t in trades_list}
+    assert by_note["Trade 1"]["pnl_realized"] == pytest.approx(995.0, abs=0.01)
+    assert by_note["Trade 1"]["r_multiple"] == pytest.approx(2.0, abs=0.01)
+    assert by_note["Trade 1"]["condition_checks"][0]["passed"] is True
+    assert by_note["Trade 2"]["pnl_realized"] == pytest.approx(-500.0, abs=0.01)
+    assert by_note["Trade 2"]["condition_checks"][0]["passed"] is False
+    assert by_note["Trade 3 open"]["status"] == "open"
+
+    # 6. Verify invalid instrument fails atomically with 400 and row number
+    wb_bad = load_workbook(io.BytesIO(tpl_res.content))
+    wb_bad["Trades_Import"].append([
+        "2026-10-11 10:00", "FAKE/ZZZ", "long", 0.1, 1.1000, "", "", "open", "", "", 0, "", "", "", "", ""
+    ])
+    bad_buf = io.BytesIO()
+    wb_bad.save(bad_buf)
+    bad_res = client.post(
+        "/api/trades/import",
+        headers=d["headers"],
+        data={"strategy_id": str(sid), "override_guardrails": "true"},
+        files={"file": ("bad.xlsx", bad_buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert bad_res.status_code == 400
+    assert "Row 2" in bad_res.json()["detail"]

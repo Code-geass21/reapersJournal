@@ -4,6 +4,23 @@ import api from '../utils/api';
 import ConditionChecklist from '../components/ConditionChecklist';
 import MarketPicker from '../components/MarketPicker';
 
+const toISTDateTimeLocal = (input = new Date()) => {
+    const dt = typeof input === 'string' ? new Date(input) : input;
+    if (Number.isNaN(dt.getTime())) return '';
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).formatToParts(dt);
+    const get = (t) => parts.find(p => p.type === t)?.value || '00';
+    const hh = get('hour') === '24' ? '00' : get('hour');
+    return `${get('year')}-${get('month')}-${get('day')}T${hh}:${get('minute')}`;
+};
+
 export default function TradeForm() {
     const navigate = useNavigate();
     const { id } = useParams();
@@ -18,6 +35,7 @@ export default function TradeForm() {
         instrument_id: '',
         market: 'FOREX',
         direction: 'long',
+        opened_at: toISTDateTimeLocal(),
         entry_price: '',
         size: '',
         stop_loss: '',
@@ -75,6 +93,7 @@ export default function TradeForm() {
                     setTrade({
                         ...t,
                         market: marketCode,
+                        opened_at: t.opened_at ? toISTDateTimeLocal(t.opened_at) : toISTDateTimeLocal(),
                         tags: t.tags ? t.tags.join(', ') : '',
                         stop_loss: t.stop_loss || '',
                         take_profit: t.take_profit || '',
@@ -115,6 +134,10 @@ export default function TradeForm() {
                 tags: trade.tags ? trade.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
                 emotion: trade.emotion || null,
             };
+
+            if (trade.opened_at && trade.status !== 'closed') {
+                payload.opened_at = `${trade.opened_at}:00+05:30`;
+            }
 
             if (id) {
                 await api.put(`/trades/${id}`, payload);
@@ -192,6 +215,17 @@ export default function TradeForm() {
                             <option value="long">Long</option>
                             <option value="short">Short</option>
                         </select>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                        <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>Opened At (IST)</label>
+                        <input
+                            type="datetime-local"
+                            value={trade.opened_at}
+                            onChange={e => setTrade({ ...trade, opened_at: e.target.value })}
+                            required
+                            disabled={trade.status === 'closed'}
+                            style={{ width: '100%', padding: '0.5rem' }}
+                        />
                     </div>
                     <div style={{ flex: 1 }}>
                         <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>Entry Price</label>

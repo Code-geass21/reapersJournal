@@ -63,6 +63,7 @@ class TradeBase(BaseModel):
     emotion: Optional[str] = None
 
 class TradeCreate(TradeBase):
+    opened_at: Optional[datetime] = None
     condition_checks: List[TradeConditionCheckCreate] = []
     initial_execution: Optional[InitialTradeExecution] = None
 
@@ -77,6 +78,7 @@ class TradeUpdate(BaseModel):
     size: Optional[float] = Field(None, gt=0)
     stop_loss: Optional[float] = Field(None, gt=0)
     take_profit: Optional[float] = Field(None, gt=0)
+    opened_at: Optional[datetime] = None
     closed_at: Optional[datetime] = None
     exit_price: Optional[float] = Field(None, gt=0)
     fees: Optional[float] = Field(None, ge=0)
