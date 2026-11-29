@@ -5,61 +5,33 @@ import { useAuth } from '../hooks/useAuth';
 import api from '../utils/api';
 
 function ReaperShadowBackdrop({ isDark }) {
+    const mask = 'radial-gradient(ellipse 46% 48% at 50% 48%, rgba(0, 0, 0, 1) 62%, rgba(0, 0, 0, 0) 94%)';
+
     return (
-        <svg
-            viewBox="0 0 64 64"
+        <img
+            src="/favicon.png?v=1"
+            alt=""
             aria-hidden="true"
             style={{
                 position: 'absolute',
                 left: '50%',
-                top: '0px',
+                top: '-14px',
                 transform: 'translateX(-50%)',
-                width: '120px',
-                height: '120px',
-                opacity: isDark ? 0.52 : 0.24,
+                width: '156px',
+                height: '156px',
+                objectFit: 'contain',
                 pointerEvents: 'none',
+                userSelect: 'none',
                 zIndex: 0,
+                opacity: isDark ? 0.62 : 0.22,
+                mixBlendMode: isDark ? 'lighten' : 'multiply',
                 filter: isDark
-                    ? 'drop-shadow(0 0 12px rgba(34, 211, 238, 0.5))'
-                    : 'drop-shadow(0 2px 6px rgba(15, 23, 42, 0.3))'
+                    ? 'drop-shadow(0 0 10px rgba(34, 211, 238, 0.35))'
+                    : 'grayscale(1) invert(1) contrast(2) brightness(1.12)',
+                WebkitMaskImage: mask,
+                maskImage: mask
             }}
-        >
-            {/* Scythe staff */}
-            <path
-                d="M54 8 L12 60"
-                stroke="var(--accent)"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-            />
-            {/* Curved scythe blade */}
-            <path
-                d="M54 8 C40 1 20 3 7 15 C19 10 36 10 49 17 Z"
-                fill="var(--accent)"
-            />
-            {/* Hoodie & shoulders silhouette */}
-            <path
-                d="M30 14 C21 14 15 22 14 33 L10 50 C9 55 12 60 16 62 L44 62 C48 60 51 55 50 50 L46 33 C45 22 39 14 30 14 Z"
-                fill={isDark ? '#020617' : '#0f172a'}
-                stroke="var(--accent)"
-                strokeWidth="1.2"
-            />
-            {/* Deep shadowed hood cavity */}
-            <path
-                d="M30 19 C24.5 19 21 24.5 21 31 C21 36.5 24.5 40.5 30 40.5 C35.5 40.5 39 36.5 39 31 C39 24.5 35.5 19 30 19 Z"
-                fill="#020617"
-            />
-            {/* Sharp glowing eyes */}
-            <path d="M23.5 28.5 L28.5 30.2 L26.2 31.8 Z" fill="var(--accent)" />
-            <path d="M36.5 28.5 L31.5 30.2 L33.8 31.8 Z" fill="var(--accent)" />
-            {/* Hoodie drawstrings */}
-            <path
-                d="M26 42 L25 50 M34 42 L35 50"
-                stroke="var(--accent)"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-                opacity="0.7"
-            />
-        </svg>
+        />
     );
 }
 
@@ -163,16 +135,16 @@ export default function Sidebar() {
             height: '100vh',
             boxSizing: 'border-box'
         }}>
-            {/* Brand Header with Reaper Rising Clear Above Title */}
+            {/* Brand Header with Reaper Shadow Rising Above Title */}
             <div style={{
                 position: 'relative',
-                height: '116px',
+                height: '132px',
                 display: 'flex',
                 alignItems: 'flex-end',
                 justifyContent: 'center',
-                paddingBottom: '4px',
+                paddingBottom: '6px',
                 marginBottom: '1.25rem',
-                overflow: 'visible'
+                overflow: 'hidden'
             }}>
                 <ReaperShadowBackdrop isDark={theme === 'dark'} />
                 <h2 style={{
@@ -185,7 +157,7 @@ export default function Sidebar() {
                     letterSpacing: '0.4px',
                     whiteSpace: 'nowrap',
                     textShadow: theme === 'dark'
-                        ? '0 2px 10px rgba(2, 6, 23, 0.98), 0 0 18px rgba(2, 6, 23, 0.95)'
+                        ? '0 2px 10px rgba(15, 23, 42, 0.98), 0 0 16px rgba(15, 23, 42, 0.95)'
                         : '0 1px 6px rgba(255, 255, 255, 0.95)'
                 }}>
                     Reaper's Journal
