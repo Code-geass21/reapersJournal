@@ -12,47 +12,53 @@ function ReaperShadowBackdrop({ isDark }) {
             style={{
                 position: 'absolute',
                 left: '50%',
-                top: '50%',
-                transform: 'translate(-50%, -52%)',
-                width: '92px',
-                height: '92px',
-                opacity: isDark ? 0.36 : 0.18,
+                top: '0px',
+                transform: 'translateX(-50%)',
+                width: '120px',
+                height: '120px',
+                opacity: isDark ? 0.52 : 0.24,
                 pointerEvents: 'none',
                 zIndex: 0,
                 filter: isDark
-                    ? 'drop-shadow(0 0 10px rgba(34, 211, 238, 0.55))'
-                    : 'drop-shadow(0 2px 6px rgba(15, 23, 42, 0.35))'
+                    ? 'drop-shadow(0 0 12px rgba(34, 211, 238, 0.5))'
+                    : 'drop-shadow(0 2px 6px rgba(15, 23, 42, 0.3))'
             }}
         >
             {/* Scythe staff */}
             <path
-                d="M53 9 L13 61"
+                d="M54 8 L12 60"
                 stroke="var(--accent)"
-                strokeWidth="2.6"
+                strokeWidth="2.4"
                 strokeLinecap="round"
             />
             {/* Curved scythe blade */}
             <path
-                d="M53 9 C40 2 21 4 8 16 C20 11 36 11 48 18 Z"
+                d="M54 8 C40 1 20 3 7 15 C19 10 36 10 49 17 Z"
                 fill="var(--accent)"
             />
             {/* Hoodie & shoulders silhouette */}
             <path
-                d="M30 15 C21 15 16 23 15 33 L12 48 C11 53 13 58 17 61 L43 61 C47 58 49 53 48 48 L45 33 C44 23 39 15 30 15 Z"
+                d="M30 14 C21 14 15 22 14 33 L10 50 C9 55 12 60 16 62 L44 62 C48 60 51 55 50 50 L46 33 C45 22 39 14 30 14 Z"
                 fill={isDark ? '#020617' : '#0f172a'}
                 stroke="var(--accent)"
                 strokeWidth="1.2"
             />
             {/* Deep shadowed hood cavity */}
             <path
-                d="M30 21 C25 21 22 26 22 32 C22 37 25 41 30 41 C35 41 38 37 38 32 C38 26 35 21 30 21 Z"
+                d="M30 19 C24.5 19 21 24.5 21 31 C21 36.5 24.5 40.5 30 40.5 C35.5 40.5 39 36.5 39 31 C39 24.5 35.5 19 30 19 Z"
                 fill="#020617"
             />
-            {/* Subtle glowing eyes */}
-            <path d="M25.5 30 L28.5 31" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
-            <path d="M34.5 30 L31.5 31" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
+            {/* Sharp glowing eyes */}
+            <path d="M23.5 28.5 L28.5 30.2 L26.2 31.8 Z" fill="var(--accent)" />
+            <path d="M36.5 28.5 L31.5 30.2 L33.8 31.8 Z" fill="var(--accent)" />
             {/* Hoodie drawstrings */}
-            <path d="M26 42 L25 51 M34 42 L35 51" stroke="var(--accent)" strokeWidth="1.2" strokeLinecap="round" opacity="0.8" />
+            <path
+                d="M26 42 L25 50 M34 42 L35 50"
+                stroke="var(--accent)"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                opacity="0.7"
+            />
         </svg>
     );
 }
@@ -150,21 +156,22 @@ export default function Sidebar() {
             width: '250px',
             flexShrink: 0,
             background: 'var(--bg-panel)',
-            padding: '1.5rem 1rem 1.25rem',
+            padding: '1rem 1rem 1.25rem',
             display: 'flex',
             flexDirection: 'column',
             borderRight: '1px solid var(--border-color)',
             height: '100vh',
             boxSizing: 'border-box'
         }}>
-            {/* Brand Header over Larger Shadowed Reaper */}
+            {/* Brand Header with Reaper Rising Clear Above Title */}
             <div style={{
                 position: 'relative',
-                minHeight: '84px',
+                height: '116px',
                 display: 'flex',
-                alignItems: 'center',
+                alignItems: 'flex-end',
                 justifyContent: 'center',
-                marginBottom: '1.5rem',
+                paddingBottom: '4px',
+                marginBottom: '1.25rem',
                 overflow: 'visible'
             }}>
                 <ReaperShadowBackdrop isDark={theme === 'dark'} />
@@ -173,11 +180,12 @@ export default function Sidebar() {
                     zIndex: 1,
                     color: 'var(--accent)',
                     margin: 0,
-                    fontSize: '1.22rem',
+                    fontSize: '1.25rem',
+                    lineHeight: 1.2,
                     letterSpacing: '0.4px',
                     whiteSpace: 'nowrap',
                     textShadow: theme === 'dark'
-                        ? '0 2px 10px rgba(2, 6, 23, 0.98)'
+                        ? '0 2px 10px rgba(2, 6, 23, 0.98), 0 0 18px rgba(2, 6, 23, 0.95)'
                         : '0 1px 6px rgba(255, 255, 255, 0.95)'
                 }}>
                     Reaper's Journal
