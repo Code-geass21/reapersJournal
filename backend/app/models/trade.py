@@ -26,6 +26,13 @@ class Trade(Base):
     closed_at = Column(DateTime(timezone=True))
     exit_price = Column(Numeric(15, 5))
     fees = Column(Numeric(15, 2), default=0)
+    commission = Column(Numeric(15, 2), nullable=False, default=0, server_default='0')
+    spread_value = Column(Numeric(15, 5), nullable=True)
+    spread_unit = Column(String(10), nullable=False, default='pips', server_default='pips')
+    spread_usd = Column(Numeric(15, 2), nullable=False, default=0, server_default='0')
+    deduct_spread = Column(Boolean, nullable=False, default=True, server_default='true')
+    swap = Column(Numeric(15, 2), nullable=False, default=0, server_default='0')
+    swap_entries = Column(JSONB, nullable=False, default=list, server_default='[]')
     pnl_realized = Column(Numeric(15, 2))
     r_multiple = Column(Numeric(10, 2))
 

@@ -1,14 +1,17 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Dict, Any, Literal
 from datetime import datetime
+
 
 class TradeConditionCheckBase(BaseModel):
     rule_id: int
     passed: bool
     note: Optional[str] = None
 
+
 class TradeConditionCheckCreate(TradeConditionCheckBase):
     pass
+
 
 class TradeConditionCheckOut(TradeConditionCheckBase):
     id: int
@@ -18,6 +21,20 @@ class TradeConditionCheckOut(TradeConditionCheckBase):
     class Config:
         from_attributes = True
 
+
+class TradeSwapEntry(BaseModel):
+    id: str
+    date: str  # YYYY-MM-DD (IST)
+    amount: float  # Signed USD: negative = fee paid, positive = credit earned
+    note: Optional[str] = None
+
+
+class TradeSwapCreate(BaseModel):
+    date: Optional[str] = None  # YYYY-MM-DD (IST); defaults to today IST
+    amount: float = Field(..., allow_inf_nan=False)
+    note: Optional[str] = None
+
+
 # FIX FOR BUG 91: Enforce strict > 0 boundaries
 class TradeExecutionBase(BaseModel):
     execution_type: Literal['entry', 'exit', 'scale_in', 'scale_out']
@@ -26,8 +43,12 @@ class TradeExecutionBase(BaseModel):
     note: Optional[str] = None
     executed_at: Optional[datetime] = None
 
+
 class TradeExecutionCreate(TradeExecutionBase):
-    pass # Note: exchange_rate is NOT exposed to the client here
+    # Optional final rollover swap to log atomically with this exit
+    swap_amount: Optional[float] = Field(None, allow_inf_nan=False)
+    swap_note: Optional[str] = None
+
 
 # FIX FOR BUG 91: Specific schema for initial execution to prevent spoofing
 class InitialTradeExecution(BaseModel):
@@ -37,6 +58,7 @@ class InitialTradeExecution(BaseModel):
     note: Optional[str] = None
     executed_at: Optional[datetime] = None
 
+
 class TradeExecutionOut(TradeExecutionBase):
     id: int
     trade_id: int
@@ -44,6 +66,7 @@ class TradeExecutionOut(TradeExecutionBase):
 
     class Config:
         from_attributes = True
+
 
 class TradeBase(BaseModel):
     strategy_id: int
@@ -57,15 +80,22 @@ class TradeBase(BaseModel):
     stop_loss: Optional[float] = Field(None, gt=0)
     take_profit: Optional[float] = Field(None, gt=0)
     fees: Optional[float] = Field(0.0, ge=0)
+    commission: Optional[float] = Field(0.0, ge=0)
+    spread_value: Optional[float] = Field(None, ge=0)
+    spread_unit: Literal['pips', 'usd'] = 'pips'
+    deduct_spread: bool = True
+    swap: Optional[float] = Field(0.0, allow_inf_nan=False)
 
     notes: Optional[str] = None
     tags: Optional[List[str]] = None
     emotion: Optional[str] = None
 
+
 class TradeCreate(TradeBase):
     opened_at: Optional[datetime] = None
     condition_checks: List[TradeConditionCheckCreate] = []
     initial_execution: Optional[InitialTradeExecution] = None
+
 
 class TradeUpdate(BaseModel):
     strategy_id: Optional[int] = None
@@ -82,11 +112,17 @@ class TradeUpdate(BaseModel):
     closed_at: Optional[datetime] = None
     exit_price: Optional[float] = Field(None, gt=0)
     fees: Optional[float] = Field(None, ge=0)
+    commission: Optional[float] = Field(None, ge=0)
+    spread_value: Optional[float] = Field(None, ge=0)
+    spread_unit: Optional[Literal['pips', 'usd']] = None
+    deduct_spread: Optional[bool] = None
+    swap: Optional[float] = Field(None, allow_inf_nan=False)
 
     notes: Optional[str] = None
     tags: Optional[List[str]] = None
     emotion: Optional[str] = None
     # NOTE: initial_stop_loss is strictly omitted here to prevent retroactive tampering (Bug 74)
+
 
 class TradeOut(TradeBase):
     id: int
@@ -94,12 +130,21 @@ class TradeOut(TradeBase):
     opened_at: datetime
     closed_at: Optional[datetime] = None
     exit_price: Optional[float] = None
-    fees: float
+    fees: float = 0.0
+    commission: float = 0.0
+    spread_usd: float = 0.0
+    swap: float = 0.0
+    swap_entries: List[TradeSwapEntry] = []
     pnl_realized: Optional[float] = None
     r_multiple: Optional[float] = None
     rule_violations: Dict[str, Any] = {}
     condition_checks: List[TradeConditionCheckOut] = []
     executions: List[TradeExecutionOut] = []
+
+    @field_validator("swap_entries", mode="before")
+    @classmethod
+    def _default_swap_entries(cls, v):
+        return v if v is not None else []
 
     class Config:
         from_attributes = True

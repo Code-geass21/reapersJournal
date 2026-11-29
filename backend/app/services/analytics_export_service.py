@@ -688,6 +688,13 @@ def build_analytics_bundle(
             initial_sl = _d(_pick(t, "initial_stop_loss")) or stop_loss
             take_profit = _d(t.get("take_profit"))
             fees = _d(t.get("fees")) or ZERO
+            commission = _d(t.get("commission")) or ZERO
+            spread_value = _d(t.get("spread_value"))
+            spread_unit = str(t.get("spread_unit") or "pips")
+            spread_usd = _d(t.get("spread_usd")) or ZERO
+            deduct_spread = bool(t.get("deduct_spread", True))
+            swap = _d(t.get("swap")) or ZERO
+            total_cost_drag = fees + commission + (spread_usd if deduct_spread else ZERO) - swap
             pnl_realized = _d(t.get("pnl_realized"))
             r_multiple = _d(t.get("r_multiple"))
 
@@ -761,10 +768,10 @@ def build_analytics_bundle(
                 realized_pips = pdiff / pip_size
 
             net_pnl_usd = pnl_realized
-            gross_pnl_usd = (net_pnl_usd + fees) if net_pnl_usd is not None else None
+            gross_pnl_usd = (net_pnl_usd + total_cost_drag) if net_pnl_usd is not None else None
             fee_drag_pct: Optional[Decimal] = None
-            if gross_pnl_usd is not None and gross_pnl_usd != ZERO and fees > ZERO:
-                fee_drag_pct = (fees / abs(gross_pnl_usd)) * Decimal("100")
+            if gross_pnl_usd is not None and gross_pnl_usd != ZERO and total_cost_drag > ZERO:
+                fee_drag_pct = (total_cost_drag / abs(gross_pnl_usd)) * Decimal("100")
 
             if status == "closed":
                 if net_pnl_usd is None or net_pnl_usd == ZERO:
@@ -844,7 +851,7 @@ def build_analytics_bundle(
             # Update Transaction Summary Stats
             st = summary_stats[sid]
             st["total_trades"] += 1
-            st["total_fees"] += fees
+            st["total_fees"] += total_cost_drag
             if status == "closed":
                 st["closed_trades"] += 1
                 if net_pnl_usd is not None:
@@ -1096,6 +1103,11 @@ def build_analytics_bundle(
                 "realized_pips": _csv_num(realized_pips, 2),
                 "gross_pnl_usd": _csv_num(gross_pnl_usd, 2),
                 "fees_usd": _csv_num(fees, 2),
+                "commission_usd": _csv_num(commission, 2),
+                "spread_value": _csv_num(spread_value, 2),
+                "spread_unit": spread_unit,
+                "spread_usd": _csv_num(spread_usd, 2),
+                "swap_usd": _csv_num(swap, 2),
                 "net_pnl_usd": _csv_num(net_pnl_usd, 2),
                 "fee_drag_pct": _csv_num(fee_drag_pct, 2),
                 "r_multiple": _csv_num(r_multiple, 4),
@@ -1280,7 +1292,9 @@ def build_analytics_bundle(
                 "total_lots", "exited_lots", "open_lots", "exit_count", "is_partial_exit",
                 "initial_stop_loss", "stop_loss", "take_profit", "sl_was_moved", "sl_move_pips",
                 "initial_risk_pips", "initial_risk_usd", "planned_reward_pips", "planned_rr",
-                "realized_pips", "gross_pnl_usd", "fees_usd", "net_pnl_usd", "fee_drag_pct",
+                "realized_pips", "gross_pnl_usd", "fees_usd",
+                "commission_usd", "spread_value", "spread_unit", "spread_usd", "swap_usd",
+                "net_pnl_usd", "fee_drag_pct",
                 "r_multiple", "r_capture_ratio",
                 "unrealized_pnl_usd", "unrealized_pips", "price_is_stale",
                 "required_rules_total", "required_rules_passed", "checklist_compliance_pct",

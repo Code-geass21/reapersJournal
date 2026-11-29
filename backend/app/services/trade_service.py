@@ -1,14 +1,18 @@
+import uuid
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
-from datetime import datetime, timezone
-from decimal import Decimal
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 
 from app.models.trade import Trade, TradeConditionCheck, TradeExecution
 from app.models.instrument import Instrument
 from app.models.strategy import Strategy, StrategyRule
-from app.schemas.trade import TradeCreate, TradeUpdate, TradeExecutionCreate
+from app.schemas.trade import TradeCreate, TradeUpdate, TradeExecutionCreate, TradeSwapCreate
 from app.services import pnl_service, log_service, alert_service, risk_service
 from app.utils.trading_math import calculate_quote_pnl
+
+IST = timezone(timedelta(hours=5, minutes=30))
+CENT = Decimal("0.01")
 
 
 def _evaluate_rule_violations(db: Session, strategy_id: int, trade_in: TradeCreate) -> dict:
@@ -93,6 +97,50 @@ def _exit_executions(db: Session, trade: Trade):
     ).order_by(TradeExecution.executed_at.asc(), TradeExecution.id.asc()).all()
 
 
+def _compute_spread_usd(
+    db: Session,
+    instrument: Instrument,
+    spread_value,
+    spread_unit: str,
+    size,
+    reference_price,
+) -> Decimal:
+    if spread_value is None:
+        return Decimal("0.00")
+    val = Decimal(str(spread_value))
+    if val <= Decimal("0"):
+        return Decimal("0.00")
+
+    unit = (spread_unit or "pips").lower()
+    if unit == "usd":
+        return val.quantize(CENT, rounding=ROUND_HALF_UP)
+
+    # Convert spread in pips -> quote currency -> USD
+    quote_cost = (
+        val
+        * Decimal(str(instrument.pip_size))
+        * Decimal(str(instrument.contract_size))
+        * Decimal(str(size))
+    )
+    ref_px = Decimal(str(reference_price)) if reference_price is not None else None
+    fx = risk_service._resolve_fx_to_usd(db, instrument, ref_px)
+    if fx is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot convert spread from pips to USD for {instrument.symbol} (missing FX rate). Enter spread in $ instead.",
+        )
+    return (quote_cost * fx).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def _net_cost_adjustment(trade: Trade) -> Decimal:
+    """Signed adjustment applied on close: positive swap adds to P&L; costs subtract."""
+    fees = Decimal(str(trade.fees or "0"))
+    commission = Decimal(str(trade.commission or "0"))
+    spread_ded = Decimal(str(trade.spread_usd or "0")) if getattr(trade, "deduct_spread", True) else Decimal("0")
+    swap = Decimal(str(trade.swap or "0"))
+    return swap - fees - commission - spread_ded
+
+
 def _freeze_legacy_rates(db: Session, trade: Trade, instrument: Instrument):
     """
     FIX FOR BUG 72: Exits saved before migration 015 have no stored FX rate. Instead of re-pricing
@@ -113,8 +161,8 @@ def _freeze_legacy_rates(db: Session, trade: Trade, instrument: Instrument):
     if (instrument.quote_ccy or 'USD').strip().upper() == 'USD':
         rate, source = Decimal('1'), 'implied'
     elif trade.pnl_realized is not None and legacy_quote != 0:
-        fees = Decimal(str(trade.fees or '0')) if trade.status == 'closed' else Decimal('0')
-        candidate = (Decimal(str(trade.pnl_realized)) + fees - known_usd) / legacy_quote
+        net_adj = _net_cost_adjustment(trade) if trade.status == 'closed' else Decimal('0')
+        candidate = (Decimal(str(trade.pnl_realized)) - net_adj - known_usd) / legacy_quote
         if candidate > 0:
             rate, source = candidate, 'implied'
 
@@ -180,9 +228,8 @@ def _recalculate_trade_metrics(db: Session, trade: Trade, instrument: Instrument
 
     cent = Decimal('0.01')
     if trade.status == 'closed':
-        # FIX FOR BUG 53: Deduct fees exactly once when fully closed, allowing for post-trade fee edits.
-        fees = Decimal(str(trade.fees or '0'))
-        trade.pnl_realized = (total_pnl - fees).quantize(cent)
+        # Deduct commission, spread (if enabled), fees, and apply signed swap once when closed
+        trade.pnl_realized = (total_pnl + _net_cost_adjustment(trade)).quantize(cent)
         if trade.initial_stop_loss:
             trade.r_multiple = _calculate_weighted_r_multiple(db, trade)
     else:
@@ -212,6 +259,22 @@ def create_trade(db: Session, user_id: int, trade_in: TradeCreate) -> Trade:
     else:
         opened_at = datetime.now(timezone.utc)
     trade_data['opened_at'] = opened_at
+
+    trade_data['commission'] = Decimal(str(trade_in.commission or 0)).quantize(CENT, rounding=ROUND_HALF_UP)
+    trade_data['spread_usd'] = _compute_spread_usd(
+        db, instrument, trade_in.spread_value, trade_in.spread_unit, trade_in.size, trade_in.entry_price
+    )
+    init_swap = Decimal(str(trade_in.swap or 0)).quantize(CENT, rounding=ROUND_HALF_UP)
+    trade_data['swap'] = init_swap
+    if init_swap != Decimal("0.00"):
+        trade_data['swap_entries'] = [{
+            "id": uuid.uuid4().hex[:12],
+            "date": opened_at.astimezone(IST).date().isoformat(),
+            "amount": float(init_swap),
+            "note": "Initial swap",
+        }]
+    else:
+        trade_data['swap_entries'] = []
 
     # FIX FOR BUG 52 & 69: Record initial risk safely without checking missing schema fields
     if trade_in.stop_loss:
@@ -391,6 +454,28 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
     for key, value in update_data.items():
         setattr(trade, key, value)
 
+    instrument = db.query(Instrument).filter(Instrument.id == trade.instrument_id).first()
+
+    if any(k in update_data for k in ('spread_value', 'spread_unit', 'size', 'entry_price', 'instrument_id')):
+        trade.spread_usd = _compute_spread_usd(
+            db, instrument, trade.spread_value, trade.spread_unit, trade.size, trade.entry_price
+        )
+
+    if 'swap' in update_data and update_data['swap'] is not None:
+        target_swap = Decimal(str(update_data['swap'])).quantize(CENT, rounding=ROUND_HALF_UP)
+        existing_entries = list(trade.swap_entries or [])
+        current_sum = sum((Decimal(str(e['amount'])) for e in existing_entries), Decimal('0')).quantize(CENT)
+        diff = (target_swap - current_sum).quantize(CENT)
+        if diff != Decimal('0.00'):
+            existing_entries.append({
+                "id": uuid.uuid4().hex[:12],
+                "date": datetime.now(IST).date().isoformat(),
+                "amount": float(diff),
+                "note": "Manual swap adjustment",
+            })
+            trade.swap_entries = existing_entries
+        trade.swap = target_swap
+
     # Re-evaluate strategy constraints based on edits
     if re_eval_needed and trade.status == 'open':
         checks_data = [{"rule_id": c.rule_id, "passed": c.passed} for c in trade.condition_checks]
@@ -414,7 +499,6 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
                 alert_service.create_alert(db, user_id, 'rule_violation', f"Trade edit triggered rule breach: {violation_text}", trade.id)
 
     # Route all edits / closures through the master metrics function
-    instrument = db.query(Instrument).filter(Instrument.id == trade.instrument_id).first()
     _recalculate_trade_metrics(db, trade, instrument)
 
     log_service.write(db, action="trade.update", user_id=user_id, entity_type="trade", entity_id=trade.id)
@@ -469,7 +553,7 @@ def add_execution(db: Session, user_id: int, trade_id: int, exec_in: TradeExecut
     if execution_time < trade_opened:
         db.rollback()
         raise HTTPException(status_code=400, detail="Execution time cannot be before the trade was opened.")
-    if execution_time > now_utc:
+    if execution_time > now_utc + timedelta(minutes=2):
         db.rollback()
         raise HTTPException(status_code=400, detail="Execution time cannot be in the future.")
 
@@ -498,11 +582,101 @@ def add_execution(db: Session, user_id: int, trade_id: int, exec_in: TradeExecut
         trade.closed_at = execution_time
         trade.exit_price = exec_in.price
 
+    if exec_in.swap_amount is not None:
+        swap_dec = Decimal(str(exec_in.swap_amount)).quantize(CENT, rounding=ROUND_HALF_UP)
+        if swap_dec != Decimal("0.00"):
+            entries = list(trade.swap_entries or [])
+            entries.append({
+                "id": uuid.uuid4().hex[:12],
+                "date": execution_time.astimezone(IST).date().isoformat(),
+                "amount": float(swap_dec),
+                "note": exec_in.swap_note or ("Final swap on close" if new_open_size <= Decimal('0.00001') else "Swap on partial exit"),
+            })
+            trade.swap_entries = entries
+            trade.swap = sum((Decimal(str(e["amount"])) for e in entries), Decimal("0")).quantize(CENT)
+
     # Single source of truth calculation guarantees correct P&L and R-multiple matching
     _recalculate_trade_metrics(db, trade, instrument)
 
     log_service.write(db, action="trade.add_execution", user_id=user_id, entity_type="trade", entity_id=trade.id)
 
+    db.commit()
+    db.refresh(trade)
+    return trade
+
+
+def add_swap(db: Session, user_id: int, trade_id: int, swap_in: TradeSwapCreate) -> Trade:
+    trade = db.query(Trade).with_for_update().filter(Trade.id == trade_id, Trade.user_id == user_id).first()
+    if not trade:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Trade not found")
+
+    if trade.status == 'cancelled':
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Cannot add swap to a cancelled trade.")
+
+    amt = Decimal(str(swap_in.amount)).quantize(CENT, rounding=ROUND_HALF_UP)
+    if amt == Decimal("0.00"):
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Swap amount must be non-zero (negative for cost, positive for credit).")
+
+    if swap_in.date:
+        try:
+            swap_date_str = date.fromisoformat(swap_in.date.strip()).isoformat()
+        except ValueError:
+            db.rollback()
+            raise HTTPException(status_code=400, detail="Invalid swap date. Use YYYY-MM-DD.")
+    else:
+        swap_date_str = datetime.now(IST).date().isoformat()
+
+    entries = list(trade.swap_entries or [])
+    new_entry = {
+        "id": uuid.uuid4().hex[:12],
+        "date": swap_date_str,
+        "amount": float(amt),
+        "note": swap_in.note.strip() if swap_in.note else None,
+    }
+    entries.append(new_entry)
+    entries.sort(key=lambda e: e["date"])
+
+    trade.swap_entries = entries
+    trade.swap = sum((Decimal(str(e["amount"])) for e in entries), Decimal("0")).quantize(CENT)
+
+    instrument = db.query(Instrument).filter(Instrument.id == trade.instrument_id).first()
+    _recalculate_trade_metrics(db, trade, instrument)
+
+    log_service.write(
+        db, action="trade.add_swap", user_id=user_id,
+        entity_type="trade", entity_id=trade.id, after=new_entry
+    )
+    db.commit()
+    db.refresh(trade)
+    return trade
+
+
+def delete_swap(db: Session, user_id: int, trade_id: int, swap_id: str) -> Trade:
+    trade = db.query(Trade).with_for_update().filter(Trade.id == trade_id, Trade.user_id == user_id).first()
+    if not trade:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Trade not found")
+
+    entries = list(trade.swap_entries or [])
+    removed = next((e for e in entries if e.get("id") == swap_id), None)
+    if not removed:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Swap entry not found")
+
+    remaining = [e for e in entries if e.get("id") != swap_id]
+    trade.swap_entries = remaining
+    trade.swap = sum((Decimal(str(e["amount"])) for e in remaining), Decimal("0")).quantize(CENT)
+
+    instrument = db.query(Instrument).filter(Instrument.id == trade.instrument_id).first()
+    _recalculate_trade_metrics(db, trade, instrument)
+
+    log_service.write(
+        db, action="trade.delete_swap", user_id=user_id,
+        entity_type="trade", entity_id=trade.id, before=removed
+    )
     db.commit()
     db.refresh(trade)
     return trade

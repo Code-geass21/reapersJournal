@@ -662,3 +662,93 @@ def test_custom_opened_at_and_bulk_excel_import_overrides_guardrails(client, db,
     )
     assert bad_res.status_code == 400
     assert "Row 2" in bad_res.json()["detail"]
+
+
+# ---------------- Commission, Spread (pips/$), Ongoing Swap Ledger & Custom Close Date ----------------
+def test_commission_spread_swap_ledger_and_custom_close_date(client, db, test_user_data):
+    d = test_user_data
+    iid = d["instrument_id"]  # pip_size=0.0001, contract_size=100000, quote_ccy=USD -> $10/pip on 1.0 lot
+
+    # 1. Create trade with $7 commission, 1.5 pips spread ($15), deduct_spread=True, opened in the past
+    t_res = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": d["strategy_id"],
+        "instrument_id": iid,
+        "direction": "long",
+        "entry_price": 1.1000,
+        "stop_loss": 1.0950,
+        "size": 1.0,
+        "opened_at": "2026-11-20T10:00:00+05:30",
+        "commission": 7.0,
+        "spread_value": 1.5,
+        "spread_unit": "pips",
+        "deduct_spread": True,
+    })
+    assert t_res.status_code == 200, t_res.text
+    t = t_res.json()
+    tid = t["id"]
+    assert t["commission"] == 7.0
+    assert t["spread_usd"] == 15.0
+    assert t["swap"] == 0.0
+
+    # 2. Consistently add overnight swaps while open (-$2.50 fee, +$0.75 credit)
+    s1 = client.post(f"/api/trades/{tid}/swaps", headers=d["headers"], json={
+        "date": "2026-11-21", "amount": -2.50, "note": "Night 1 rollover"
+    })
+    assert s1.status_code == 200, s1.text
+    assert s1.json()["swap"] == pytest.approx(-2.50, abs=0.01)
+
+    s2 = client.post(f"/api/trades/{tid}/swaps", headers=d["headers"], json={
+        "date": "2026-11-22", "amount": 0.75, "note": "Positive carry credit"
+    })
+    assert s2.status_code == 200, s2.text
+    assert s2.json()["swap"] == pytest.approx(-1.75, abs=0.01)
+    swap2_id = s2.json()["swap_entries"][1]["id"]
+
+    # 3. Close position with a custom close date/time (IST) + final exit swap (-$1.25)
+    # Gross P&L = +100 pips * $10 = +$1000.00
+    # Net P&L = 1000.00 - 7.00 (comm) - 15.00 (spread) + (-3.00 swap) = $975.00
+    close_res = client.post(f"/api/trades/{tid}/executions", headers=d["headers"], json={
+        "execution_type": "exit",
+        "price": 1.1100,
+        "size": 1.0,
+        "executed_at": "2026-11-24T18:30:00+05:30",  # 13:00:00 UTC
+        "swap_amount": -1.25,
+        "swap_note": "Final close rollover",
+        "note": "Closed at target",
+    })
+    assert close_res.status_code == 200, close_res.text
+    closed = close_res.json()
+    assert closed["status"] == "closed"
+    assert closed["closed_at"].startswith("2026-11-24T13:00:00")
+    assert closed["swap"] == pytest.approx(-3.00, abs=0.01)
+    assert len(closed["swap_entries"]) == 3
+    assert closed["pnl_realized"] == pytest.approx(975.00, abs=0.01)
+
+    # 4. Delete the +$0.75 swap entry -> net swap becomes -$3.75 and P&L recalculates to $974.25
+    del_sw = client.delete(f"/api/trades/{tid}/swaps/{swap2_id}", headers=d["headers"])
+    assert del_sw.status_code == 200, del_sw.text
+    assert del_sw.json()["swap"] == pytest.approx(-3.75, abs=0.01)
+    assert del_sw.json()["pnl_realized"] == pytest.approx(974.25, abs=0.01)
+
+    # 5. Track-only spread in USD (deduct_spread=False) records spread_usd without deducting from P&L
+    t2_res = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": d["strategy_id"],
+        "instrument_id": iid,
+        "direction": "long",
+        "entry_price": 1.1000,
+        "size": 1.0,
+        "commission": 4.0,
+        "spread_value": 12.0,
+        "spread_unit": "usd",
+        "deduct_spread": False,
+    })
+    assert t2_res.status_code == 200, t2_res.text
+    t2_id = t2_res.json()["id"]
+    assert t2_res.json()["spread_usd"] == 12.0
+
+    c2 = client.put(f"/api/trades/{t2_id}", headers=d["headers"], json={
+        "direction": "long", "status": "closed", "exit_price": 1.1050
+    })
+    assert c2.status_code == 200, c2.text
+    # Gross +$500 - $4 comm (spread not deducted) = $496.00
+    assert c2.json()["pnl_realized"] == pytest.approx(496.00, abs=0.01)

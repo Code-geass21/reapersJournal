@@ -6,7 +6,7 @@ import logging
 
 from app.database import get_db
 from app.models.trade import Trade
-from app.schemas.trade import TradeCreate, TradeUpdate, TradeOut, TradeExecutionCreate
+from app.schemas.trade import TradeCreate, TradeUpdate, TradeOut, TradeExecutionCreate, TradeSwapCreate
 from app.api.deps import get_current_user
 from app.models.user import User
 from app.services import trade_service, attachment_service, log_service, trade_import_service
@@ -150,3 +150,23 @@ def add_trade_execution(
     current_user: User = Depends(get_current_user)
 ):
     return trade_service.add_execution(db, current_user.id, trade_id, exec_in)
+
+
+@router.post("/{trade_id}/swaps", response_model=TradeOut)
+def add_trade_swap(
+    trade_id: int,
+    swap_in: TradeSwapCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return trade_service.add_swap(db, current_user.id, trade_id, swap_in)
+
+
+@router.delete("/{trade_id}/swaps/{swap_id}", response_model=TradeOut)
+def delete_trade_swap(
+    trade_id: int,
+    swap_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return trade_service.delete_swap(db, current_user.id, trade_id, swap_id)

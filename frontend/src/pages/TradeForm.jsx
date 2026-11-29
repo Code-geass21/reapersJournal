@@ -21,6 +21,82 @@ const toISTDateTimeLocal = (input = new Date()) => {
     return `${get('year')}-${get('month')}-${get('day')}T${hh}:${get('minute')}`;
 };
 
+function SpreadUnitInput({ value, unit, pipValueUsd, onChange }) {
+    const handleUnitSwitch = (nextUnit) => {
+        if (nextUnit === unit) return;
+        let nextVal = value;
+        const num = parseFloat(value);
+        if (!isNaN(num) && num > 0 && pipValueUsd > 0) {
+            nextVal = nextUnit === 'usd'
+                ? (num * pipValueUsd).toFixed(2)
+                : (num / pipValueUsd).toFixed(2);
+        }
+        onChange({ spread_value: nextVal, spread_unit: nextUnit });
+    };
+
+    const num = parseFloat(value);
+    let hint = null;
+    if (!isNaN(num) && num > 0 && pipValueUsd > 0) {
+        hint = unit === 'pips'
+            ? `≈ $${(num * pipValueUsd).toFixed(2)}`
+            : `≈ ${(num / pipValueUsd).toFixed(2)} pips`;
+    }
+
+    const segBtn = (active) => ({
+        padding: '0.45rem 0.55rem',
+        fontSize: '0.75rem',
+        fontWeight: 'bold',
+        border: 'none',
+        cursor: 'pointer',
+        background: active ? 'var(--accent)' : 'transparent',
+        color: active ? '#0f172a' : 'var(--text-muted)',
+        lineHeight: 1,
+    });
+
+    return (
+        <div>
+            <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>
+                Spread
+            </label>
+            <div style={{
+                display: 'flex',
+                alignItems: 'stretch',
+                background: 'var(--bg-color)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '4px',
+                overflow: 'hidden'
+            }}>
+                <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={value}
+                    onChange={e => onChange({ spread_value: e.target.value, spread_unit: unit })}
+                    placeholder={unit === 'pips' ? 'e.g. 1.2' : 'e.g. 1.50'}
+                    style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: '0.5rem',
+                        background: 'transparent',
+                        color: 'var(--text-primary)',
+                        border: 'none',
+                        outline: 'none'
+                    }}
+                />
+                <div style={{ display: 'flex', borderLeft: '1px solid var(--border-color)', flexShrink: 0 }}>
+                    <button type="button" onClick={() => handleUnitSwitch('pips')} style={segBtn(unit === 'pips')} title="Spread in pips">
+                        pips
+                    </button>
+                    <button type="button" onClick={() => handleUnitSwitch('usd')} style={segBtn(unit === 'usd')} title="Spread in USD">
+                        $
+                    </button>
+                </div>
+            </div>
+            {hint && <div style={{ fontSize: '0.72rem', color: 'var(--accent)', marginTop: '2px' }}>{hint}</div>}
+        </div>
+    );
+}
+
 export default function TradeForm() {
     const navigate = useNavigate();
     const { id } = useParams();
@@ -40,6 +116,11 @@ export default function TradeForm() {
         size: '',
         stop_loss: '',
         take_profit: '',
+        commission: '',
+        spread_value: '',
+        spread_unit: 'pips',
+        deduct_spread: true,
+        swap: '',
         notes: '',
         tags: '',
         emotion: ''
@@ -97,6 +178,11 @@ export default function TradeForm() {
                         tags: t.tags ? t.tags.join(', ') : '',
                         stop_loss: t.stop_loss || '',
                         take_profit: t.take_profit || '',
+                        commission: t.commission ? String(t.commission) : '',
+                        spread_value: t.spread_value !== null && t.spread_value !== undefined ? String(t.spread_value) : '',
+                        spread_unit: t.spread_unit || 'pips',
+                        deduct_spread: t.deduct_spread !== undefined ? t.deduct_spread : true,
+                        swap: t.swap ? String(t.swap) : '',
                         notes: t.notes || '',
                         emotion: t.emotion || ''
                     });
@@ -130,6 +216,11 @@ export default function TradeForm() {
                 size: parseFloat(trade.size),
                 stop_loss: trade.stop_loss ? parseFloat(trade.stop_loss) : null,
                 take_profit: trade.take_profit ? parseFloat(trade.take_profit) : null,
+                commission: trade.commission !== '' ? parseFloat(trade.commission) : 0,
+                spread_value: trade.spread_value !== '' ? parseFloat(trade.spread_value) : null,
+                spread_unit: trade.spread_unit || 'pips',
+                deduct_spread: Boolean(trade.deduct_spread),
+                swap: trade.swap !== '' ? parseFloat(trade.swap) : 0,
                 notes: trade.notes || null,
                 tags: trade.tags ? trade.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
                 emotion: trade.emotion || null,
@@ -159,6 +250,19 @@ export default function TradeForm() {
     );
 
     const isSubmitDisabled = filteredInstruments.length === 0 || (!id && Boolean(riskPreview?.proposed?.is_blocked));
+
+    const selectedInst = instruments.find(i => i.id === parseInt(trade.instrument_id));
+    const lotNum = parseFloat(trade.size) || 0;
+    const entryNum = parseFloat(trade.entry_price) || 0;
+    let fxApprox = riskPreview?.proposed?.fx_rate_used || null;
+    if (!fxApprox && selectedInst) {
+        const q = (selectedInst.quote_ccy || 'USD').toUpperCase();
+        if (q === 'USD') fxApprox = 1;
+        else if (entryNum > 0 && selectedInst.symbol.replace('/', '').toUpperCase() === `USD${q}`) fxApprox = 1 / entryNum;
+    }
+    const pipValueUsd = selectedInst && lotNum > 0 && fxApprox
+        ? Number(selectedInst.pip_size) * Number(selectedInst.contract_size) * lotNum * fxApprox
+        : 0;
 
     return (
         <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
@@ -245,6 +349,60 @@ export default function TradeForm() {
                     <div style={{ flex: 1 }}>
                         <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>Take Profit</label>
                         <input type="number" step="any" value={trade.take_profit} onChange={e => setTrade({ ...trade, take_profit: e.target.value })} disabled={trade.status === 'closed'} style={{ width: '100%', padding: '0.5rem' }} />
+                    </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', alignItems: 'start' }}>
+                    <div>
+                        <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>
+                            Commission ($)
+                        </label>
+                        <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={trade.commission}
+                            onChange={e => setTrade({ ...trade, commission: e.target.value })}
+                            placeholder="e.g. 3.50"
+                            style={{ width: '100%', padding: '0.5rem' }}
+                        />
+                    </div>
+
+                    <div>
+                        <SpreadUnitInput
+                            value={trade.spread_value}
+                            unit={trade.spread_unit}
+                            pipValueUsd={pipValueUsd}
+                            onChange={({ spread_value, spread_unit }) => setTrade({ ...trade, spread_value, spread_unit })}
+                        />
+                        <label
+                            title="Uncheck if your Entry/Exit prices already reflect your broker's Bid/Ask spread"
+                            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.35rem', cursor: 'pointer' }}
+                        >
+                            <input
+                                type="checkbox"
+                                checked={trade.deduct_spread}
+                                onChange={e => setTrade({ ...trade, deduct_spread: e.target.checked })}
+                            />
+                            Deduct spread from Net P&amp;L
+                        </label>
+                    </div>
+
+                    <div>
+                        <label
+                            title="Negative for rollover fee paid (e.g. -1.25), positive for swap credit earned (e.g. +0.80)"
+                            style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}
+                        >
+                            Initial Swap ($)
+                        </label>
+                        <input
+                            type="number"
+                            step="0.01"
+                            value={trade.swap}
+                            onChange={e => setTrade({ ...trade, swap: e.target.value })}
+                            placeholder="e.g. -0.85 or +0.50"
+                            style={{ width: '100%', padding: '0.5rem' }}
+                        />
                     </div>
                 </div>
 
