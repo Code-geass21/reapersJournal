@@ -40,6 +40,8 @@ class Trade(Base):
     tags = Column(ARRAY(Text), default=[])
     emotion = Column(String(50))
     forex_session = Column(String(30))
+    post_trade_reason = Column(String(80), nullable=True)
+    post_trade_review = Column(JSONB, nullable=False, default=dict, server_default='{}')
     rule_violations = Column(JSONB, server_default='{}')
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -1,6 +1,19 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional, List, Dict, Any, Literal
 from datetime import datetime
+
+
+class PostTradeReview(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+
+    execution_grade: Optional[Literal['A', 'B', 'C', 'D', 'F']] = None
+    followed_plan: Optional[bool] = None
+    would_take_again: Optional[bool] = None
+    contributing_factors: List[str] = Field(default_factory=list)
+    what_went_well: Optional[str] = None
+    what_went_wrong: Optional[str] = None
+    lesson_learned: Optional[str] = None
+    reviewed_at: Optional[str] = None
 
 
 class TradeConditionCheckBase(BaseModel):
@@ -121,6 +134,8 @@ class TradeUpdate(BaseModel):
     notes: Optional[str] = None
     tags: Optional[List[str]] = None
     emotion: Optional[str] = None
+    post_trade_reason: Optional[str] = None
+    post_trade_review: Optional[PostTradeReview] = None
     # NOTE: initial_stop_loss is strictly omitted here to prevent retroactive tampering (Bug 74)
 
 
@@ -138,6 +153,8 @@ class TradeOut(TradeBase):
     swap_entries: List[TradeSwapEntry] = []
     pnl_realized: Optional[float] = None
     r_multiple: Optional[float] = None
+    post_trade_reason: Optional[str] = None
+    post_trade_review: PostTradeReview = Field(default_factory=PostTradeReview)
     rule_violations: Dict[str, Any] = {}
     condition_checks: List[TradeConditionCheckOut] = []
     executions: List[TradeExecutionOut] = []
@@ -146,6 +163,11 @@ class TradeOut(TradeBase):
     @classmethod
     def _default_swap_entries(cls, v):
         return v if v is not None else []
+
+    @field_validator("post_trade_review", mode="before")
+    @classmethod
+    def _default_post_trade_review(cls, v):
+        return v if v is not None else {}
 
     class Config:
         from_attributes = True

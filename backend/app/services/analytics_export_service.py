@@ -311,11 +311,20 @@ def _build_excel_bytes(
         ("emotion", "Emotion"),
         ("tags", "Tags"),
         ("notes", "Notes"),
+        ("post_trade_reason", "Post-Trade Reason"),
+        ("execution_grade", "Grade"),
+        ("followed_plan", "Followed Plan"),
+        ("contributing_factors", "Contributing Factors"),
+        ("lesson_learned", "Lesson Learned"),
     ]
     rule_headers = [f"Rule: {label}" for _, label in single_strategy_rule_cols]
     ws_tr.append([lbl for _, lbl in base_trade_cols] + rule_headers)
 
     for r in trade_excel_rows:
+        followed_plan_val = (
+            "Yes" if r["followed_plan"] is True
+            else ("No" if r["followed_plan"] is False else "—")
+        )
         row_vals = [
             r["trade_id"], r["strategy_name"], r["symbol"], r["direction"], r["status"], r["outcome"],
             r["opened_at_ist_fmt"], r["closed_at_ist_fmt"], _xl_num(r["hold_duration_mins"], 2), r["forex_session"],
@@ -329,6 +338,8 @@ def _build_excel_bytes(
             _xl_num(r["strategy_balance_before_usd"], 2), r["prior_streak"],
             _xl_num(r["checklist_compliance_pct"], 1), r["violation_count"],
             r["emotion"], r["tags"], r["notes"],
+            r["post_trade_reason"], r["execution_grade"], followed_plan_val,
+            r["contributing_factors"], r["lesson_learned"],
         ]
         if single_strategy_rule_cols:
             check_map = r.get("_rule_pass_map", {})
@@ -533,13 +544,16 @@ def build_analytics_bundle(
                 alerts_by_trade[tid].append(al)
 
     screenshot_count_by_trade: Dict[int, int] = defaultdict(int)
+    screenshot_tags_by_trade: Dict[int, List[str]] = defaultdict(list)
     if all_trade_ids and _table_exists(db, "attachments"):
         att_rows = db.execute(
-            text("SELECT owner_id, COUNT(*) AS cnt FROM attachments WHERE owner_type = 'trade' AND owner_id = ANY(:tids) GROUP BY owner_id"),
+            text("SELECT owner_id, tag FROM attachments WHERE owner_type = 'trade' AND owner_id = ANY(:tids) ORDER BY created_at ASC, id ASC"),
             {"tids": all_trade_ids},
         ).mappings().all()
         for ar in att_rows:
-            screenshot_count_by_trade[ar["owner_id"]] = int(ar["cnt"])
+            screenshot_count_by_trade[ar["owner_id"]] += 1
+            if ar.get("tag"):
+                screenshot_tags_by_trade[ar["owner_id"]].append(str(ar["tag"]))
 
     news_rows_raw: List[Dict[str, Any]] = []
     news_table = "news_events" if _table_exists(db, "news_events") else ("economic_news" if _table_exists(db, "economic_news") else None)
@@ -995,6 +1009,16 @@ def build_analytics_bundle(
                     "note": _pick(ex, "note", "notes", default="") or "",
                 })
 
+            raw_review = t.get("post_trade_review") or {}
+            if isinstance(raw_review, str):
+                try:
+                    raw_review = json.loads(raw_review)
+                except ValueError:
+                    raw_review = {}
+            review_factors = raw_review.get("contributing_factors") or []
+            if not isinstance(review_factors, list):
+                review_factors = []
+
             opened_ist = opened_utc.astimezone(IST) if opened_utc else None
             base_record = {
                 "trade_id": tid,
@@ -1056,6 +1080,7 @@ def build_analytics_bundle(
                 "sl_alert_touches": sl_touches,
                 "tp_alert_touches": tp_touches,
                 "screenshot_count": screenshot_count_by_trade.get(tid, 0),
+                "screenshot_tags": "|".join(screenshot_tags_by_trade.get(tid, [])),
                 "strategy_balance_before_usd": balance_before,
                 "risk_pct_of_balance": risk_pct_of_balance,
                 "cumulative_strategy_pnl_usd": cum_pnl,
@@ -1065,6 +1090,14 @@ def build_analytics_bundle(
                 "emotion": _pick(t, "emotion", default="") or "",
                 "tags": "|".join(clean_tags),
                 "notes": _pick(t, "notes", "note", default="") or "",
+                "post_trade_reason": t.get("post_trade_reason") or "",
+                "execution_grade": raw_review.get("execution_grade") or "",
+                "followed_plan": raw_review.get("followed_plan"),
+                "would_take_again": raw_review.get("would_take_again"),
+                "contributing_factors": "|".join(str(x) for x in review_factors if x),
+                "what_went_well": raw_review.get("what_went_well") or "",
+                "what_went_wrong": raw_review.get("what_went_wrong") or "",
+                "lesson_learned": raw_review.get("lesson_learned") or "",
                 "_rule_pass_map": rule_pass_map,
             }
             enriched_trades_excel.append(base_record)
@@ -1285,11 +1318,13 @@ def build_analytics_bundle(
                 "unrealized_pnl_usd", "unrealized_pips", "price_is_stale",
                 "required_rules_total", "required_rules_passed", "checklist_compliance_pct",
                 "violation_count", "had_rule_violation", "sl_alert_touches", "tp_alert_touches",
-                "screenshot_count",
+                "screenshot_count", "screenshot_tags",
                 "strategy_balance_before_usd", "risk_pct_of_balance",
                 "cumulative_strategy_pnl_usd", "strategy_drawdown_usd",
                 "trade_number_in_strategy", "prior_streak",
                 "emotion", "tags", "notes",
+                "post_trade_reason", "execution_grade", "followed_plan", "would_take_again",
+                "contributing_factors", "what_went_well", "what_went_wrong", "lesson_learned",
             ],
             enriched_trades_csv,
         ),

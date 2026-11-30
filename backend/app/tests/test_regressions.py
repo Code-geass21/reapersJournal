@@ -1021,3 +1021,96 @@ def test_trade_records_dst_aware_forex_session(client, db, test_user_data):
     filtered = client.get("/api/trades/?session=London_NY_Overlap", headers=d["headers"]).json()
     assert any(t["id"] == t_ov.json()["id"] for t in filtered)
     assert all(t["forex_session"] == "London_NY_Overlap" for t in filtered)
+
+
+# ---------------- Screenshot Stage Tags & Structured Post-Trade Analysis ----------------
+def test_attachment_tags_and_post_trade_analysis_on_closed_trade(client, db, test_user_data):
+    import csv
+    import io
+    import zipfile
+
+    d = test_user_data
+    iid = d["instrument_id"]
+
+    # 1. Open and close a trade
+    t_res = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": d["strategy_id"], "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0950, "take_profit": 1.1100, "size": 1.0,
+    })
+    assert t_res.status_code == 200, t_res.text
+    tid = t_res.json()["id"]
+
+    c_res = client.put(f"/api/trades/{tid}", headers=d["headers"], json={
+        "direction": "long", "status": "closed", "exit_price": 1.0950
+    })
+    assert c_res.status_code == 200, c_res.text
+    locked_pnl = c_res.json()["pnl_realized"]
+
+    # 2. Upload screenshots tagged as 'analysis' and 'sl', then re-tag 'analysis' -> 'entry'
+    png_stub = b"\x89PNG\r\n\x1a\n"
+    up1 = client.post(
+        "/api/attachments/",
+        headers=d["headers"],
+        data={"owner_type": "trade", "owner_id": str(tid), "tag": "analysis", "caption": "H4 supply zone"},
+        files={"file": ("h4.png", png_stub, "image/png")},
+    )
+    assert up1.status_code == 200, up1.text
+    att1 = up1.json()
+    assert att1["tag"] == "analysis"
+    assert att1["caption"] == "H4 supply zone"
+
+    up2 = client.post(
+        "/api/attachments/",
+        headers=d["headers"],
+        data={"owner_type": "trade", "owner_id": str(tid), "tag": "sl", "caption": "Stopped out on US CPI spike"},
+        files={"file": ("sl.png", png_stub, "image/png")},
+    )
+    assert up2.status_code == 200, up2.text
+    assert up2.json()["tag"] == "sl"
+
+    retag = client.put(
+        f"/api/attachments/{att1['id']}",
+        headers=d["headers"],
+        json={"tag": "entry", "caption": "M15 entry confirmation"},
+    )
+    assert retag.status_code == 200, retag.text
+    assert retag.json()["tag"] == "entry"
+    assert retag.json()["caption"] == "M15 entry confirmation"
+
+    # 3. Add structured Post-Trade Analysis to the CLOSED trade -> must succeed & preserve locked P&L
+    rev_res = client.put(f"/api/trades/{tid}", headers=d["headers"], json={
+        "post_trade_reason": "News / Volatility Spike",
+        "post_trade_review": {
+            "execution_grade": "B",
+            "followed_plan": True,
+            "would_take_again": False,
+            "contributing_factors": ["High-Impact News", "Liquidity Sweep"],
+            "what_went_well": "Clean entry structure at H4 level.",
+            "what_went_wrong": "Held position straight into US CPI release.",
+            "lesson_learned": "Close or trim before red-folder USD news.",
+        },
+    })
+    assert rev_res.status_code == 200, rev_res.text
+    body = rev_res.json()
+    assert body["pnl_realized"] == locked_pnl
+    assert body["post_trade_reason"] == "News / Volatility Spike"
+    assert body["post_trade_review"]["execution_grade"] == "B"
+    assert body["post_trade_review"]["followed_plan"] is True
+    assert body["post_trade_review"]["reviewed_at"] is not None
+
+    # 4. Verify Analytics ZIP exports post-trade analysis fields & screenshot tags
+    exp = client.get("/api/export/analytics", headers=d["headers"])
+    assert exp.status_code == 200, exp.text
+    with zipfile.ZipFile(io.BytesIO(exp.content), "r") as zf:
+        rows = list(csv.DictReader(io.StringIO(zf.read("csv/01_trades_enriched.csv").decode("utf-8"))))
+        row = next(r for r in rows if int(r["trade_id"]) == tid)
+        assert row["post_trade_reason"] == "News / Volatility Spike"
+        assert row["execution_grade"] == "B"
+        assert row["followed_plan"] == "true"
+        assert row["contributing_factors"] == "High-Impact News|Liquidity Sweep"
+        assert row["lesson_learned"] == "Close or trim before red-folder USD news."
+        assert set(row["screenshot_tags"].split("|")) == {"entry", "sl"}
+
+    # Clean up uploaded stub files
+    client.delete(f"/api/attachments/{att1['id']}", headers=d["headers"])
+    client.delete(f"/api/attachments/{up2.json()['id']}", headers=d["headers"])

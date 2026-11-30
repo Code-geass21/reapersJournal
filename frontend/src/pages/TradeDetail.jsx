@@ -24,6 +24,49 @@ const toISTDateTimeLocal = (input = new Date()) => {
 
 const todayISTDate = () => toISTDateTimeLocal().slice(0, 10);
 
+const ATTACHMENT_TAGS = [
+    { value: 'analysis',   label: 'Analysis',   bg: 'rgba(168, 85, 247, 0.18)', text: '#c084fc' },
+    { value: 'entry',      label: 'Entry',      bg: 'rgba(59, 130, 246, 0.18)', text: '#60a5fa' },
+    { value: 'management', label: 'Management', bg: 'rgba(34, 211, 238, 0.16)', text: '#22d3ee' },
+    { value: 'sl',         label: 'SL',         bg: 'rgba(239, 68, 68, 0.18)',  text: '#f87171' },
+    { value: 'tp',         label: 'TP',         bg: 'rgba(34, 197, 94, 0.18)',  text: '#4ade80' },
+    { value: 'exit',       label: 'Exit',       bg: 'rgba(234, 179, 8, 0.18)',  text: '#facc15' },
+    { value: 'post_trade', label: 'Post-Trade', bg: 'rgba(20, 184, 166, 0.18)', text: '#2dd4bf' },
+    { value: 'other',      label: 'Other',      bg: 'rgba(148, 163, 184, 0.18)', text: '#cbd5e1' },
+];
+
+const POST_TRADE_REASONS = [
+    'Clean Setup / Followed Plan',
+    'News / Volatility Spike',
+    'Normal Variance (Plan Followed)',
+    'Liquidity Sweep / Stop Hunt',
+    'SL Too Tight',
+    'Moved SL / Ignored Plan',
+    'Early Entry / FOMO',
+    'Premature Exit',
+    'Trend Reversal / HTF Conflict',
+    'Spread / Slippage',
+    'Wrong Session / Timing',
+    'Other',
+];
+
+const CONTRIBUTING_FACTORS = [
+    'High-Impact News',
+    'Liquidity Sweep',
+    'HTF Aligned',
+    'Counter-Trend',
+    'SL Too Tight',
+    'Moved SL',
+    'Early Exit',
+    'Chased / FOMO',
+    'Spread / Slippage',
+    'Clean Confluence',
+    'Patient Execution',
+    'Rule Violation',
+];
+
+const GRADES = ['A', 'B', 'C', 'D', 'F'];
+
 export default function TradeDetail() {
     const { id } = useParams();
     const [trade, setTrade] = useState(null);
@@ -54,12 +97,47 @@ export default function TradeDetail() {
     const [notesText, setNotesText] = useState('');
     const [uploading, setUploading] = useState(false);
 
+    // Screenshot Tagging & Filtering State
+    const [uploadTag, setUploadTag] = useState('analysis');
+    const [uploadCaption, setUploadCaption] = useState('');
+    const [activeImageFilter, setActiveImageFilter] = useState('all');
+
+    // Post-Trade Analysis State
+    const [isEditingReview, setIsEditingReview] = useState(false);
+    const [savingReview, setSavingReview] = useState(false);
+    const [reviewForm, setReviewForm] = useState({
+        post_trade_reason: '',
+        custom_reason: '',
+        execution_grade: '',
+        followed_plan: '',     // 'yes' | 'no' | ''
+        would_take_again: '',  // 'yes' | 'no' | ''
+        contributing_factors: [],
+        what_went_well: '',
+        what_went_wrong: '',
+        lesson_learned: '',
+    });
+
     const fetchData = async () => {
         try {
             const tradeRes = await api.get(`/trades/${id}`);
             const t = tradeRes.data;
             setTrade(t);
             setNotesText(t.notes || '');
+
+            const rev = t.post_trade_review || {};
+            const storedReason = t.post_trade_reason || '';
+            const isPreset = !storedReason || POST_TRADE_REASONS.includes(storedReason);
+            setReviewForm({
+                post_trade_reason: isPreset ? storedReason : 'Other',
+                custom_reason: isPreset ? '' : storedReason,
+                execution_grade: rev.execution_grade || '',
+                followed_plan: rev.followed_plan === true ? 'yes' : (rev.followed_plan === false ? 'no' : ''),
+                would_take_again: rev.would_take_again === true ? 'yes' : (rev.would_take_again === false ? 'no' : ''),
+                contributing_factors: Array.isArray(rev.contributing_factors) ? rev.contributing_factors : [],
+                what_went_well: rev.what_went_well || '',
+                what_went_wrong: rev.what_went_wrong || '',
+                lesson_learned: rev.lesson_learned || '',
+            });
 
             const [stratRes, instRes, rulesRes, attachRes] = await Promise.all([
                 api.get(`/strategies/`),
@@ -156,15 +234,65 @@ export default function TradeDetail() {
         formData.append('file', file);
         formData.append('owner_type', 'trade');
         formData.append('owner_id', id);
+        if (uploadTag) formData.append('tag', uploadTag);
+        if (uploadCaption.trim()) formData.append('caption', uploadCaption.trim());
 
         try {
             await api.post('/attachments/', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+            setUploadCaption('');
             fetchData();
         } catch (err) {
             alert(err.response?.data?.detail || 'Upload failed');
         } finally {
             setUploading(false);
             e.target.value = '';
+        }
+    };
+
+    const handleUpdateAttachment = async (attachmentId, patch) => {
+        try {
+            await api.put(`/attachments/${attachmentId}`, patch);
+            fetchData();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to update screenshot tag');
+        }
+    };
+
+    const toggleContributingFactor = (factor) => {
+        setReviewForm(prev => ({
+            ...prev,
+            contributing_factors: prev.contributing_factors.includes(factor)
+                ? prev.contributing_factors.filter(f => f !== factor)
+                : [...prev.contributing_factors, factor]
+        }));
+    };
+
+    const handleSaveReview = async (e) => {
+        e.preventDefault();
+        setSavingReview(true);
+        const finalReason = reviewForm.post_trade_reason === 'Other'
+            ? (reviewForm.custom_reason.trim() || 'Other')
+            : (reviewForm.post_trade_reason || null);
+
+        try {
+            await api.put(`/trades/${id}`, {
+                post_trade_reason: finalReason,
+                post_trade_review: {
+                    execution_grade: reviewForm.execution_grade || null,
+                    followed_plan: reviewForm.followed_plan === 'yes' ? true : (reviewForm.followed_plan === 'no' ? false : null),
+                    would_take_again: reviewForm.would_take_again === 'yes' ? true : (reviewForm.would_take_again === 'no' ? false : null),
+                    contributing_factors: reviewForm.contributing_factors,
+                    what_went_well: reviewForm.what_went_well.trim() || null,
+                    what_went_wrong: reviewForm.what_went_wrong.trim() || null,
+                    lesson_learned: reviewForm.lesson_learned.trim() || null,
+                },
+            });
+            setIsEditingReview(false);
+            fetchData();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to save post-trade analysis');
+        } finally {
+            setSavingReview(false);
         }
     };
 
@@ -511,22 +639,343 @@ export default function TradeDetail() {
                 )}
             </div>
 
+            {/* Post-Trade Analysis Section */}
+            <div style={{ marginBottom: '2rem', background: 'var(--bg-panel)', padding: '1.25rem 1.5rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <div>
+                        <h3 style={{ margin: 0, color: 'var(--accent)' }}>Post-Trade Analysis</h3>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                            Capture why the trade ended this way (news, execution, structure) for future data-driven reviews.
+                        </div>
+                    </div>
+                    {!isEditingReview && (
+                        <button
+                            type="button"
+                            onClick={() => setIsEditingReview(true)}
+                            style={{ background: 'transparent', color: 'var(--accent)', border: '1px solid var(--accent)', padding: '0.35rem 0.85rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.82rem' }}
+                        >
+                            {trade.post_trade_reason || trade.post_trade_review?.execution_grade || trade.post_trade_review?.lesson_learned
+                                ? 'Edit Review'
+                                : '+ Add Post-Trade Analysis'}
+                        </button>
+                    )}
+                </div>
+
+                {isEditingReview ? (
+                    <form onSubmit={handleSaveReview} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem' }}>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Primary Outcome Reason</label>
+                                <select
+                                    value={reviewForm.post_trade_reason}
+                                    onChange={e => setReviewForm({ ...reviewForm, post_trade_reason: e.target.value })}
+                                    style={{ width: '100%', padding: '0.5rem' }}
+                                >
+                                    <option value="">-- Select Reason --</option>
+                                    {POST_TRADE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
+                                </select>
+                            </div>
+
+                            {reviewForm.post_trade_reason === 'Other' && (
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Specify Reason</label>
+                                    <input
+                                        type="text"
+                                        value={reviewForm.custom_reason}
+                                        onChange={e => setReviewForm({ ...reviewForm, custom_reason: e.target.value })}
+                                        placeholder="e.g. Broker weekend gap"
+                                        style={{ width: '100%', padding: '0.5rem' }}
+                                    />
+                                </div>
+                            )}
+
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Execution Grade (Process)</label>
+                                <div style={{ display: 'flex', gap: '0.35rem' }}>
+                                    {GRADES.map(g => (
+                                        <button
+                                            key={g}
+                                            type="button"
+                                            onClick={() => setReviewForm({ ...reviewForm, execution_grade: reviewForm.execution_grade === g ? '' : g })}
+                                            style={{
+                                                flex: 1,
+                                                padding: '0.45rem 0',
+                                                borderRadius: '4px',
+                                                border: '1px solid var(--border-color)',
+                                                fontWeight: 'bold',
+                                                cursor: 'pointer',
+                                                background: reviewForm.execution_grade === g ? 'var(--accent)' : 'var(--bg-color)',
+                                                color: reviewForm.execution_grade === g ? '#0f172a' : 'var(--text-primary)',
+                                            }}
+                                        >
+                                            {g}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Followed Plan?</label>
+                                <select
+                                    value={reviewForm.followed_plan}
+                                    onChange={e => setReviewForm({ ...reviewForm, followed_plan: e.target.value })}
+                                    style={{ width: '100%', padding: '0.5rem' }}
+                                >
+                                    <option value="">-- Select --</option>
+                                    <option value="yes">Yes — Followed Plan</option>
+                                    <option value="no">No — Deviated from Plan</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Would Take Again?</label>
+                                <select
+                                    value={reviewForm.would_take_again}
+                                    onChange={e => setReviewForm({ ...reviewForm, would_take_again: e.target.value })}
+                                    style={{ width: '100%', padding: '0.5rem' }}
+                                >
+                                    <option value="">-- Select --</option>
+                                    <option value="yes">Yes</option>
+                                    <option value="no">No</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.35rem' }}>Contributing Factors (select all that apply)</label>
+                            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                {CONTRIBUTING_FACTORS.map(factor => {
+                                    const active = reviewForm.contributing_factors.includes(factor);
+                                    return (
+                                        <button
+                                            key={factor}
+                                            type="button"
+                                            onClick={() => toggleContributingFactor(factor)}
+                                            style={{
+                                                padding: '0.3rem 0.65rem',
+                                                borderRadius: '999px',
+                                                fontSize: '0.78rem',
+                                                cursor: 'pointer',
+                                                border: `1px solid ${active ? 'var(--accent)' : 'var(--border-color)'}`,
+                                                background: active ? 'rgba(34, 211, 238, 0.16)' : 'var(--bg-color)',
+                                                color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                                                fontWeight: active ? 'bold' : 'normal',
+                                            }}
+                                        >
+                                            {factor}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: '#4ade80', marginBottom: '0.25rem' }}>What Went Well</label>
+                                <textarea
+                                    value={reviewForm.what_went_well}
+                                    onChange={e => setReviewForm({ ...reviewForm, what_went_well: e.target.value })}
+                                    placeholder="Patience at entry, respected HTF zone..."
+                                    style={{ width: '100%', minHeight: '72px', padding: '0.5rem' }}
+                                />
+                            </div>
+                            <div>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: '#f87171', marginBottom: '0.25rem' }}>What Went Wrong</label>
+                                <textarea
+                                    value={reviewForm.what_went_wrong}
+                                    onChange={e => setReviewForm({ ...reviewForm, what_went_wrong: e.target.value })}
+                                    placeholder="Held into CPI spike, tightened SL too early..."
+                                    style={{ width: '100%', minHeight: '72px', padding: '0.5rem' }}
+                                />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--accent)', marginBottom: '0.25rem' }}>Key Lesson / Action Item</label>
+                            <textarea
+                                value={reviewForm.lesson_learned}
+                                onChange={e => setReviewForm({ ...reviewForm, lesson_learned: e.target.value })}
+                                placeholder="One concrete rule or takeaway to apply on the next trade..."
+                                style={{ width: '100%', minHeight: '65px', padding: '0.5rem' }}
+                            />
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '0.75rem' }}>
+                            <button
+                                type="submit"
+                                disabled={savingReview}
+                                style={{ background: 'var(--accent)', color: '#0f172a', padding: '0.55rem 1.25rem', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer' }}
+                            >
+                                {savingReview ? 'Saving...' : 'Save Post-Trade Analysis'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setIsEditingReview(false)}
+                                style={{ background: 'transparent', color: 'var(--text-muted)', border: '1px solid var(--border-color)', padding: '0.55rem 1rem', borderRadius: '4px', cursor: 'pointer' }}
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                ) : (
+                    (() => {
+                        const rev = trade.post_trade_review || {};
+                        const hasAny = Boolean(
+                            trade.post_trade_reason || rev.execution_grade ||
+                            (rev.followed_plan !== undefined && rev.followed_plan !== null) ||
+                            (rev.would_take_again !== undefined && rev.would_take_again !== null) ||
+                            (rev.contributing_factors && rev.contributing_factors.length > 0) ||
+                            rev.what_went_well || rev.what_went_wrong || rev.lesson_learned
+                        );
+                        if (!hasAny) {
+                            return <div style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>No post-trade analysis recorded yet.</div>;
+                        }
+                        return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                                <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                                    {trade.post_trade_reason && (
+                                        <span style={{ padding: '0.25rem 0.65rem', borderRadius: '4px', background: 'rgba(34, 211, 238, 0.15)', color: 'var(--accent)', fontWeight: 'bold', fontSize: '0.82rem' }}>
+                                            Reason: {trade.post_trade_reason}
+                                        </span>
+                                    )}
+                                    {rev.execution_grade && (
+                                        <span style={{ padding: '0.25rem 0.65rem', borderRadius: '4px', background: 'var(--bg-color)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', fontWeight: 'bold', fontSize: '0.82rem' }}>
+                                            Grade: {rev.execution_grade}
+                                        </span>
+                                    )}
+                                    {rev.followed_plan !== null && rev.followed_plan !== undefined && (
+                                        <span style={{ padding: '0.25rem 0.65rem', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 'bold', background: rev.followed_plan ? 'rgba(34, 197, 94, 0.16)' : 'rgba(239, 68, 68, 0.16)', color: rev.followed_plan ? '#4ade80' : '#f87171' }}>
+                                            {rev.followed_plan ? '✓ Followed Plan' : '✗ Deviated from Plan'}
+                                        </span>
+                                    )}
+                                    {rev.would_take_again !== null && rev.would_take_again !== undefined && (
+                                        <span style={{ padding: '0.25rem 0.65rem', borderRadius: '4px', fontSize: '0.8rem', background: 'var(--bg-color)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
+                                            Take Again: {rev.would_take_again ? 'Yes' : 'No'}
+                                        </span>
+                                    )}
+                                </div>
+
+                                {rev.contributing_factors?.length > 0 && (
+                                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                        {rev.contributing_factors.map(f => (
+                                            <span key={f} style={{ fontSize: '0.75rem', padding: '0.2rem 0.55rem', borderRadius: '999px', background: 'var(--bg-color)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
+                                                {f}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {(rev.what_went_well || rev.what_went_wrong) && (
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
+                                        {rev.what_went_well && (
+                                            <div style={{ background: 'var(--bg-color)', padding: '0.75rem', borderRadius: '6px', borderLeft: '3px solid #22c55e' }}>
+                                                <div style={{ fontSize: '0.75rem', color: '#4ade80', fontWeight: 'bold', marginBottom: '0.25rem' }}>What Went Well</div>
+                                                <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{rev.what_went_well}</div>
+                                            </div>
+                                        )}
+                                        {rev.what_went_wrong && (
+                                            <div style={{ background: 'var(--bg-color)', padding: '0.75rem', borderRadius: '6px', borderLeft: '3px solid #ef4444' }}>
+                                                <div style={{ fontSize: '0.75rem', color: '#f87171', fontWeight: 'bold', marginBottom: '0.25rem' }}>What Went Wrong</div>
+                                                <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{rev.what_went_wrong}</div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {rev.lesson_learned && (
+                                    <div style={{ background: 'var(--bg-color)', padding: '0.8rem', borderRadius: '6px', borderLeft: '3px solid var(--accent)' }}>
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 'bold', marginBottom: '0.25rem' }}>Key Lesson / Action Item</div>
+                                        <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{rev.lesson_learned}</div>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()
+                )}
+            </div>
+
             {/* Screenshots Section */}
             <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                    <h3 style={{ margin: 0 }}>Screenshots</h3>
-                    <div>
-                        <label style={{ background: 'var(--border-color)', color: 'var(--text-primary)', padding: '0.5rem 1rem', border: 'none', cursor: 'pointer', borderRadius: '4px', display: 'inline-block' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <h3 style={{ margin: 0 }}>Screenshots ({attachments.length})</h3>
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <select
+                            value={uploadTag}
+                            onChange={e => setUploadTag(e.target.value)}
+                            title="Select screenshot stage tag before uploading"
+                            style={{ padding: '0.45rem 0.6rem', fontSize: '0.82rem' }}
+                        >
+                            {ATTACHMENT_TAGS.map(t => (
+                                <option key={t.value} value={t.value}>{t.label}</option>
+                            ))}
+                        </select>
+                        <input
+                            type="text"
+                            value={uploadCaption}
+                            onChange={e => setUploadCaption(e.target.value)}
+                            placeholder="Caption (optional)..."
+                            style={{ padding: '0.45rem 0.6rem', fontSize: '0.82rem', width: '175px' }}
+                        />
+                        <label style={{ background: 'var(--accent)', color: '#0f172a', fontWeight: 'bold', padding: '0.48rem 0.95rem', border: 'none', cursor: 'pointer', borderRadius: '4px', display: 'inline-block', fontSize: '0.82rem' }}>
                             {uploading ? 'Uploading...' : '+ Add Image'}
                             <input type="file" accept="image/*" onChange={handleFileUpload} style={{ display: 'none' }} disabled={uploading} />
                         </label>
                     </div>
                 </div>
+
+                {attachments.length > 0 && (
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                        <button
+                            type="button"
+                            onClick={() => setActiveImageFilter('all')}
+                            style={{
+                                padding: '0.25rem 0.65rem', borderRadius: '999px', fontSize: '0.75rem', cursor: 'pointer',
+                                border: '1px solid var(--border-color)',
+                                background: activeImageFilter === 'all' ? 'var(--accent)' : 'var(--bg-panel)',
+                                color: activeImageFilter === 'all' ? '#0f172a' : 'var(--text-secondary)',
+                                fontWeight: activeImageFilter === 'all' ? 'bold' : 'normal',
+                            }}
+                        >
+                            All ({attachments.length})
+                        </button>
+                        {ATTACHMENT_TAGS.map(t => {
+                            const count = attachments.filter(a => a.tag === t.value).length;
+                            if (count === 0) return null;
+                            const active = activeImageFilter === t.value;
+                            return (
+                                <button
+                                    key={t.value}
+                                    type="button"
+                                    onClick={() => setActiveImageFilter(t.value)}
+                                    style={{
+                                        padding: '0.25rem 0.65rem', borderRadius: '999px', fontSize: '0.75rem', cursor: 'pointer',
+                                        border: `1px solid ${active ? t.text : 'var(--border-color)'}`,
+                                        background: active ? t.bg : 'var(--bg-panel)',
+                                        color: active ? t.text : 'var(--text-secondary)',
+                                        fontWeight: active ? 'bold' : 'normal',
+                                    }}
+                                >
+                                    {t.label} ({count})
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+
                 {attachments.length === 0 ? (
                     <p style={{ color: 'var(--text-muted)' }}>No screenshots attached.</p>
                 ) : (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '1rem' }}>
-                        {attachments.map(att => <AuthImage key={att.id} attachmentId={att.id} onDelete={() => handleDeleteAttachment(att.id)} />)}
+                        {attachments
+                            .filter(att => activeImageFilter === 'all' || att.tag === activeImageFilter)
+                            .map(att => (
+                                <AuthImage
+                                    key={att.id}
+                                    attachment={att}
+                                    onUpdate={(patch) => handleUpdateAttachment(att.id, patch)}
+                                    onDelete={() => handleDeleteAttachment(att.id)}
+                                />
+                            ))}
                     </div>
                 )}
             </div>
@@ -534,33 +983,82 @@ export default function TradeDetail() {
     );
 }
 
-function AuthImage({ attachmentId, onDelete }) {
+function AuthImage({ attachment, onUpdate, onDelete }) {
     const [imgSrc, setImgSrc] = useState(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
+        let objectUrl = null;
+        let cancelled = false;
         const fetchImage = async () => {
             try {
-                const response = await api.get(`/attachments/${attachmentId}/file`, { responseType: 'blob' });
-                const url = URL.createObjectURL(response.data);
-                setImgSrc(url);
+                const response = await api.get(`/attachments/${attachment.id}/file`, { responseType: 'blob' });
+                if (cancelled) return;
+                objectUrl = URL.createObjectURL(response.data);
+                setImgSrc(objectUrl);
             } catch (error) {
                 console.error("Failed to load image", error);
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         };
         fetchImage();
-        return () => { if (imgSrc) URL.revokeObjectURL(imgSrc); };
-    }, [attachmentId]);
+        return () => {
+            cancelled = true;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [attachment.id]);
+
+    const tagMeta = ATTACHMENT_TAGS.find(t => t.value === attachment.tag);
 
     if (loading) return <div style={{ background: 'var(--border-color)', padding: '2rem', textAlign: 'center', borderRadius: '8px' }}>Loading...</div>;
     if (!imgSrc) return <div style={{ background: 'var(--border-color)', padding: '2rem', textAlign: 'center', borderRadius: '8px', color: '#ef4444' }}>Error</div>;
 
     return (
-        <div style={{ position: 'relative', background: 'var(--bg-panel)', padding: '0.5rem', borderRadius: '8px' }}>
-            <img src={imgSrc} alt="Trade setup" style={{ width: '100%', height: 'auto', borderRadius: '4px', display: 'block', cursor: 'pointer' }} onClick={() => window.open(imgSrc, '_blank')} />
-            <button onClick={onDelete} style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(0,0,0,0.7)', color: '#ef4444', border: 'none', borderRadius: '50%', width: '28px', height: '28px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
+        <div style={{ position: 'relative', background: 'var(--bg-panel)', padding: '0.6rem', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                <select
+                    value={attachment.tag || ''}
+                    onChange={e => onUpdate({ tag: e.target.value || null })}
+                    title="Change screenshot stage tag"
+                    style={{
+                        padding: '0.18rem 0.45rem',
+                        fontSize: '0.72rem',
+                        fontWeight: 'bold',
+                        borderRadius: '4px',
+                        background: tagMeta ? tagMeta.bg : 'var(--bg-color)',
+                        color: tagMeta ? tagMeta.text : 'var(--text-muted)',
+                        border: `1px solid ${tagMeta ? tagMeta.text : 'var(--border-color)'}`,
+                        cursor: 'pointer',
+                    }}
+                >
+                    <option value="">Untagged</option>
+                    {ATTACHMENT_TAGS.map(t => (
+                        <option key={t.value} value={t.value}>{t.label}</option>
+                    ))}
+                </select>
+                <button
+                    type="button"
+                    onClick={onDelete}
+                    title="Delete screenshot"
+                    style={{ background: 'transparent', color: '#ef4444', border: 'none', cursor: 'pointer', fontSize: '1.1rem', lineHeight: 1 }}
+                >
+                    ×
+                </button>
+            </div>
+
+            <img
+                src={imgSrc}
+                alt={attachment.caption || attachment.tag || 'Trade setup'}
+                style={{ width: '100%', height: 'auto', borderRadius: '4px', display: 'block', cursor: 'pointer' }}
+                onClick={() => window.open(imgSrc, '_blank')}
+            />
+
+            {attachment.caption && (
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+                    {attachment.caption}
+                </div>
+            )}
         </div>
     );
 }

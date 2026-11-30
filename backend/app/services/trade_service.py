@@ -470,6 +470,23 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
 
     re_eval_needed = any(k in update_data for k in ['entry_price', 'size', 'direction', 'stop_loss', 'take_profit'])
 
+    if 'post_trade_reason' in update_data and update_data['post_trade_reason'] is not None:
+        clean_reason = update_data['post_trade_reason'].strip()
+        update_data['post_trade_reason'] = clean_reason or None
+
+    if 'post_trade_review' in update_data and isinstance(update_data['post_trade_review'], dict):
+        review_dict = {**update_data['post_trade_review']}
+        has_review_data = any(
+            review_dict.get(k) not in (None, "", [])
+            for k in (
+                'execution_grade', 'followed_plan', 'would_take_again',
+                'contributing_factors', 'what_went_well', 'what_went_wrong', 'lesson_learned'
+            )
+        )
+        if has_review_data or update_data.get('post_trade_reason'):
+            review_dict['reviewed_at'] = datetime.now(timezone.utc).isoformat()
+        update_data['post_trade_review'] = review_dict
+
     for key, value in update_data.items():
         setattr(trade, key, value)
 

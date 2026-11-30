@@ -14,6 +14,7 @@ IGNORED_FIELDS = {
     "user_id",
     "created_at",
     "updated_at",
+    "reviewed_at",
     "password_hash",
     "broker_password_enc",
     "swap_entries",
@@ -45,6 +46,14 @@ FIELD_LABELS: Dict[str, str] = {
     "emotion": "Emotion",
     "tags": "Tags",
     "notes": "Notes",
+    "post_trade_reason": "Post-Trade Reason",
+    "execution_grade": "Execution Grade",
+    "followed_plan": "Followed Plan",
+    "would_take_again": "Would Take Again",
+    "contributing_factors": "Contributing Factors",
+    "what_went_well": "What Went Well",
+    "what_went_wrong": "What Went Wrong",
+    "lesson_learned": "Lesson Learned",
     "rule_violations": "Rule Violations",
     "forex_session": "Forex Session",
     # Strategies
@@ -211,6 +220,10 @@ def _diff_dicts(
 
         if key == "risk_config" and (isinstance(old_v, dict) or isinstance(new_v, dict)):
             changes.extend(_diff_dicts(old_v or {}, new_v or {}, ctx, is_risk_config=True))
+            continue
+
+        if key == "post_trade_review" and (isinstance(old_v, dict) or isinstance(new_v, dict)):
+            changes.extend(_diff_dicts(old_v or {}, new_v or {}, ctx))
             continue
 
         if key == "broker_details" and (isinstance(old_v, dict) or isinstance(new_v, dict)):
