@@ -4,6 +4,7 @@ import api from '../utils/api';
 import LivePriceBadge from '../components/LivePriceBadge';
 import { useLivePrices } from '../hooks/useLivePrices';
 import { SESSION_COLORS } from '../utils/sessions';
+import { DatePicker, DateTimePicker } from '../components/DatePicker';
 
 const toISTDateTimeLocal = (input = new Date()) => {
     const dt = typeof input === 'string' ? new Date(input) : input;
@@ -434,7 +435,7 @@ export default function TradeDetail() {
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--text-muted)' }}>Closed / Executed At (IST)</label>
-                                    <input type="datetime-local" value={exitDateTime} onChange={e => setExitDateTime(e.target.value)} required style={{ width: '100%', padding: '0.6rem', color: 'var(--text-primary)' }} />
+                                    <DateTimePicker value={exitDateTime} onChange={setExitDateTime} />
                                 </div>
                                 <div>
                                     <label title="Optional rollover swap to add on exit (- fee, + credit)" style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--text-muted)' }}>Add Swap ($, optional)</label>
@@ -538,7 +539,7 @@ export default function TradeDetail() {
                     <form onSubmit={handleAddSwap} style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'flex-end', padding: '0.9rem', background: 'var(--bg-color)', borderRadius: '6px', marginBottom: '1rem' }}>
                         <div style={{ flex: '0 1 160px' }}>
                             <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Rollover Date (IST)</label>
-                            <input type="date" value={swapDate} onChange={e => setSwapDate(e.target.value)} required style={{ width: '100%', padding: '0.45rem' }} />
+                            <DatePicker value={swapDate} onChange={setSwapDate} height="34px" />
                         </div>
                         <div style={{ flex: '0 1 170px' }}>
                             <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Swap ($: - fee / + credit)</label>

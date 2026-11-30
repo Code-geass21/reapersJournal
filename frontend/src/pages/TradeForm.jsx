@@ -3,6 +3,7 @@ import { useNavigate, useParams, Link } from 'react-router-dom';
 import api from '../utils/api';
 import ConditionChecklist from '../components/ConditionChecklist';
 import MarketPicker from '../components/MarketPicker';
+import { DateTimePicker } from '../components/DatePicker';
 import { detectForexSessionFromIST, SESSION_COLORS } from '../utils/sessions';
 
 const toISTDateTimeLocal = (input = new Date()) => {
@@ -325,13 +326,10 @@ export default function TradeForm() {
                     </div>
                     <div style={{ flex: 1 }}>
                         <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>Opened At (IST)</label>
-                        <input
-                            type="datetime-local"
+                        <DateTimePicker
                             value={trade.opened_at}
-                            onChange={e => setTrade({ ...trade, opened_at: e.target.value })}
-                            required
+                            onChange={val => setTrade({ ...trade, opened_at: val })}
                             disabled={trade.status === 'closed'}
-                            style={{ width: '100%', padding: '0.5rem' }}
                         />
                         {sessionPreview && (
                             <div style={{ marginTop: '0.3rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', fontSize: '0.72rem' }}>

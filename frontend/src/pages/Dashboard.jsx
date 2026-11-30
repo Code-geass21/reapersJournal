@@ -8,18 +8,15 @@ import {
 } from 'recharts';
 import NewsPanel from '../components/NewsPanel';
 import StrategyPicker from '../components/StrategyPicker';
+import DateRangePicker from '../components/DatePicker';
 
 const buildPerfUrl = (strats, start, end) => {
     const params = new URLSearchParams();
 
     if (strats.length > 0) params.append('strategy_ids', strats.join(','));
 
-    if (start) params.append('start_date', new Date(start).toISOString());
-    if (end) {
-        const endDt = new Date(end);
-        endDt.setHours(23, 59, 59, 999);
-        params.append('end_date', endDt.toISOString());
-    }
+    if (start) params.append('start_date', `${start}T00:00:00+05:30`);
+    if (end) params.append('end_date', `${end}T23:59:59.999+05:30`);
 
     return '/dashboard/performance?' + params.toString();
 };
@@ -114,26 +111,46 @@ export default function Dashboard() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
                 <h2 style={{ margin: 0, color: 'var(--text-primary)' }}>Performance Dashboard</h2>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', background: 'var(--bg-panel)', padding: '0.75rem', borderRadius: '8px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>Strategies:</span>
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    background: 'var(--bg-panel)',
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-color)',
+                    flexWrap: 'wrap'
+                }}>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Strategies:</span>
                     <StrategyPicker selectedIds={selectedStrats} onChange={setSelectedStrats} />
 
-                    <div style={{ width: '1px', height: '24px', background: 'var(--border-color)', margin: '0 0.5rem' }} />
+                    <div style={{ width: '1px', height: '24px', background: 'var(--border-color)', margin: '0 0.25rem' }} />
 
-                    <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>Dates:</span>
-                    <input
-                        type="date"
-                        value={startDate}
-                        onChange={e => setStartDate(e.target.value)}
-                        style={{ background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0.25rem 0.5rem' }}
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Period:</span>
+                    <DateRangePicker
+                        startDate={startDate}
+                        endDate={endDate}
+                        onChange={({ startDate: s, endDate: e }) => { setStartDate(s); setEndDate(e); }}
                     />
-                    <span style={{ color: 'var(--text-muted)' }}>to</span>
-                    <input
-                        type="date"
-                        value={endDate}
-                        onChange={e => setEndDate(e.target.value)}
-                        style={{ background: 'var(--bg-color)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0.25rem 0.5rem' }}
-                    />
+
+                    {(selectedStrats.length > 0 || startDate || endDate) && (
+                        <button
+                            type="button"
+                            onClick={() => { setSelectedStrats([]); setStartDate(''); setEndDate(''); }}
+                            style={{
+                                height: '36px',
+                                padding: '0 0.7rem',
+                                background: 'transparent',
+                                color: 'var(--text-muted)',
+                                border: '1px solid var(--border-color)',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                            }}
+                        >
+                            Reset
+                        </button>
+                    )}
                 </div>
             </div>
 

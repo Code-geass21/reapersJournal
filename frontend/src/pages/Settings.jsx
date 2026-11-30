@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import api, { cachedGet, getCached } from '../utils/api';
 import { exportTradesToCSV, exportTradesToPDF, downloadAnalyticsBundle } from '../utils/export';
 import StrategyPicker from '../components/StrategyPicker';
+import { DatePicker } from '../components/DatePicker';
 import { useAuth } from '../hooks/useAuth';
 
 export default function Settings() {
@@ -589,42 +590,14 @@ export default function Settings() {
                                 <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.35rem', whiteSpace: 'nowrap' }}>
                                     From Date (IST)
                                 </label>
-                                <input
-                                    type="date"
-                                    value={exportStartDate}
-                                    onChange={e => setExportStartDate(e.target.value)}
-                                    style={{
-                                        width: '100%',
-                                        height: '38px',
-                                        padding: '0 0.65rem',
-                                        boxSizing: 'border-box',
-                                        background: 'var(--bg-color)',
-                                        color: 'var(--text-primary)',
-                                        border: '1px solid var(--border-color)',
-                                        borderRadius: '4px'
-                                    }}
-                                />
+                                <DatePicker clearable onChange={setExportStartDate} placeholder="Start date" value={exportStartDate} />
                             </div>
 
                             <div style={{ minWidth: 0 }}>
                                 <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.35rem', whiteSpace: 'nowrap' }}>
                                     To Date (IST)
                                 </label>
-                                <input
-                                    type="date"
-                                    value={exportEndDate}
-                                    onChange={e => setExportEndDate(e.target.value)}
-                                    style={{
-                                        width: '100%',
-                                        height: '38px',
-                                        padding: '0 0.65rem',
-                                        boxSizing: 'border-box',
-                                        background: 'var(--bg-color)',
-                                        color: 'var(--text-primary)',
-                                        border: '1px solid var(--border-color)',
-                                        borderRadius: '4px'
-                                    }}
-                                />
+                                <DatePicker align="right" clearable onChange={setExportEndDate} placeholder="End date" value={exportEndDate} />
                             </div>
                         </div>
 

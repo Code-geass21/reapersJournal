@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../utils/api';
+import { DatePicker } from '../components/DatePicker';
 
 function DualUnitInput({
     label,
@@ -1171,13 +1172,13 @@ export default function StrategyDetail() {
                                 <option value="deposit">Deposit</option>
                                 <option value="withdrawal">Withdrawal</option>
                             </select>
-                            <input
-                                type="date"
-                                value={newDeposit.date}
-                                onChange={e => setNewDeposit({ ...newDeposit, date: e.target.value })}
-                                required
-                                style={{ padding: '0.5rem', flex: 1 }}
-                            />
+                            <div style={{ flex: 1 }}>
+                                <DatePicker
+                                    value={newDeposit.date}
+                                    onChange={val => setNewDeposit({ ...newDeposit, date: val })}
+                                    align="right"
+                                />
+                            </div>
                         </div>
                         <input
                             type="number"
