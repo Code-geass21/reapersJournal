@@ -20,6 +20,7 @@ export default function Layout() {
                                cachedGet('/instruments/?include_inactive=true'),
                                cachedGet('/settings/preferences'),
                                cachedGet('/users/me'),
+                               cachedGet('/dashboard/news'),
             ]);
         }
 
