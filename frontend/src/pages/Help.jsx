@@ -1,23 +1,31 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { cachedGet, getCached } from '../utils/api';
 import ReactMarkdown from 'react-markdown';
 
 export default function Help() {
+    const [searchParams] = useSearchParams();
+    const requestedTopic = searchParams.get('topic');
+
     const cachedList = getCached('/help/');
-    const firstSlug = cachedList?.[0]?.slug || null;
+    const initialSlug = (requestedTopic && cachedList?.some(a => a.slug === requestedTopic))
+        ? requestedTopic
+        : (cachedList?.[0]?.slug || null);
     const [articles, setArticles] = useState(cachedList || []);
-    const [selectedSlug, setSelectedSlug] = useState(firstSlug);
-    const [articleContent, setArticleContent] = useState(() => (firstSlug ? getCached(`/help/${firstSlug}`) : null));
+    const [selectedSlug, setSelectedSlug] = useState(initialSlug);
+    const [articleContent, setArticleContent] = useState(() => (initialSlug ? getCached(`/help/${initialSlug}`) : null));
     const [loading, setLoading] = useState(!cachedList);
 
-    // Fetch the list of topics on load
+    // Fetch the list of topics on load (and sync when ?topic= changes)
     useEffect(() => {
         const fetchList = async () => {
             try {
                 const res = await cachedGet('/help/');
                 setArticles(res.data);
-                if (res.data.length > 0) {
-                    setSelectedSlug(prev => prev || res.data[0].slug); // Auto-select the first article
+                if (requestedTopic && res.data.some(a => a.slug === requestedTopic)) {
+                    setSelectedSlug(requestedTopic);
+                } else if (res.data.length > 0) {
+                    setSelectedSlug(prev => prev || res.data[0].slug);
                 }
             } catch (err) {
                 console.error("Failed to fetch help articles", err);
@@ -26,7 +34,7 @@ export default function Help() {
             }
         };
         fetchList();
-    }, []);
+    }, [requestedTopic]);
 
     // Fetch the full markdown content when a topic is selected
     useEffect(() => {

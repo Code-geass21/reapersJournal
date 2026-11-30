@@ -1114,3 +1114,82 @@ def test_attachment_tags_and_post_trade_analysis_on_closed_trade(client, db, tes
     # Clean up uploaded stub files
     client.delete(f"/api/attachments/{att1['id']}", headers=d["headers"])
     client.delete(f"/api/attachments/{up2.json()['id']}", headers=d["headers"])
+
+
+# ---------------- Multi-Tab Dashboard Analytics & Metrics Help Guide ----------------
+def test_advanced_dashboard_metrics_and_help_guide(client, db, test_user_data):
+    d = test_user_data
+    iid = d["instrument_id"]
+
+    # 1. Isolated strategy with $10,000 funding & 1:100 broker leverage
+    s_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "Analytics Dashboard Suite Strategy",
+        "market": "FOREX",
+        "funding_mode": "non_systematic",
+        "initial_deposit": 10000.0,
+        "initial_deposit_date": "2026-01-01",
+    })
+    assert s_res.status_code == 200, s_res.text
+    sid = s_res.json()["id"]
+
+    client.put(f"/api/strategies/{sid}/broker-details", headers=d["headers"], json={
+        "broker_details": {"broker_name": "TestBroker", "leverage": "1:100"}
+    })
+
+    # 2. Log 3 trades across 2 IST days: 2 Wins (long) + 1 Loss (short) with costs & review
+    specs = [
+        ("long",  "2026-11-10T13:00:00+05:30", "2026-11-10T15:00:00+05:30", 1.1000, 1.0950, 1.1100, 1.0, 5.0, -1.0, "A", True,  "Clean Setup / Followed Plan"),
+        ("long",  "2026-11-10T16:00:00+05:30", "2026-11-10T18:00:00+05:30", 1.1000, 1.0950, 1.1050, 1.0, 5.0,  0.0, "B", True,  "Clean Setup / Followed Plan"),
+        ("short", "2026-11-11T14:00:00+05:30", "2026-11-11T19:00:00+05:30", 1.1000, 1.1050, 1.1050, 1.0, 5.0, -2.0, "D", False, "Early Entry / FOMO"),
+    ]
+    for direction, op_at, cl_at, ep, sl, xp, sz, comm, sw, grade, followed, reason in specs:
+        tr = client.post("/api/trades/", headers=d["headers"], json={
+            "strategy_id": sid, "instrument_id": iid, "direction": direction,
+            "entry_price": ep, "stop_loss": sl, "size": sz,
+            "opened_at": op_at, "commission": comm, "swap": sw,
+        })
+        assert tr.status_code == 200, tr.text
+        tid = tr.json()["id"]
+        ex = client.post(f"/api/trades/{tid}/executions", headers=d["headers"], json={
+            "execution_type": "exit", "price": xp, "size": sz, "executed_at": cl_at,
+        })
+        assert ex.status_code == 200, ex.text
+        rev = client.put(f"/api/trades/{tid}", headers=d["headers"], json={
+            "post_trade_reason": reason,
+            "post_trade_review": {"execution_grade": grade, "followed_plan": followed},
+        })
+        assert rev.status_code == 200, rev.text
+
+    # 3. Query Dashboard performance for this strategy
+    res = client.get(f"/api/dashboard/performance?strategy_ids={sid}", headers=d["headers"])
+    assert res.status_code == 200, res.text
+    data = res.json()
+
+    assert data["summary"]["wins"] == 2
+    assert data["summary"]["losses"] == 1
+    assert data["summary"]["commissions"] == pytest.approx(15.0, abs=0.01)
+    assert data["summary"]["swaps"] == pytest.approx(-3.0, abs=0.01)
+    assert data["directions"]["long"]["trades"] == 2
+    assert data["directions"]["short"]["trades"] == 1
+    assert data["best_trade"]["pnl"] > 0
+    assert data["worst_trade"]["pnl"] < 0
+    assert data["risk"]["max_consecutive_wins"] == 2
+    assert data["risk"]["max_consecutive_losses"] == 1
+    assert data["risk"]["recovery_factor"] is not None
+    assert data["risk"]["sharpe_ratio"] is not None
+    assert data["risk"]["max_deposit_load_pct"] is not None and data["risk"]["max_deposit_load_pct"] > 0
+    assert len(data["symbol_stats"]) == 1
+    assert len(data["time"]["session_heatmap"]) == 35  # 7 days * 5 sessions
+    assert len(data["time"]["period_curves"]["daily"]) == 2
+    assert data["time"]["avg_loss_hold_mins"] > data["time"]["avg_win_hold_mins"]
+    assert data["behavior"]["in_plan"]["trades"] == 2
+    assert data["behavior"]["out_of_plan"]["trades"] == 1
+    assert len(data["behavior"]["trade_count_decay"]) == 2
+
+    # 4. Verify Help Metrics Guide articles exist
+    articles = client.get("/api/help/").json()
+    slugs = {a["slug"] for a in articles}
+    assert "metrics-edge-profitability" in slugs
+    assert "metrics-risk-survival" in slugs
+    assert "metrics-symbols-time" in slugs
+    assert "metrics-behavior-review" in slugs
