@@ -31,12 +31,22 @@ def get_usd_conversion_rate(db: Session, quote_ccy: str, allow_stale: bool = Fal
         return age_seconds <= stale_threshold_seconds
 
     # Check for USD as base currency (e.g., USDJPY)
-    usd_base = db.query(PriceCache).filter(PriceCache.provider_symbol.like(f"USD{clean_ccy}%")).first()
+    usd_base = (
+        db.query(PriceCache)
+        .filter(PriceCache.provider_symbol.like(f"USD{clean_ccy}%"))
+        .order_by(PriceCache.fetched_at.desc())
+        .first()
+    )
     if is_rate_valid(usd_base):
         return Decimal("1.0") / Decimal(str(usd_base.price))
 
     # Check for USD as quote currency (e.g., EURUSD)
-    usd_quote = db.query(PriceCache).filter(PriceCache.provider_symbol.like(f"{clean_ccy}USD%")).first()
+    usd_quote = (
+        db.query(PriceCache)
+        .filter(PriceCache.provider_symbol.like(f"{clean_ccy}USD%"))
+        .order_by(PriceCache.fetched_at.desc())
+        .first()
+    )
     if is_rate_valid(usd_quote):
         return Decimal(str(usd_quote.price))
 

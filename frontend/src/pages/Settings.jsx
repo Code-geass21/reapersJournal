@@ -152,6 +152,7 @@ export default function Settings() {
         e.preventDefault();
         try {
             await api.put('/settings/preferences', preferences);
+            window.dispatchEvent(new Event('preferences-updated'));
             alert('Preferences saved');
         } catch (err) {
             alert('Failed to save preferences');

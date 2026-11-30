@@ -1193,3 +1193,79 @@ def test_advanced_dashboard_metrics_and_help_guide(client, db, test_user_data):
     assert "metrics-risk-survival" in slugs
     assert "metrics-symbols-time" in slugs
     assert "metrics-behavior-review" in slugs
+
+
+# ---------------- Final Pre-Launch Sweep Regressions ----------------
+def test_superseded_alerts_hidden_from_api(client, db, test_user_data):
+    d = test_user_data
+    tid = _create(client, d, "instrument_id", "long", 1.1000, stop_loss=1.0950)
+    alert_service.create_alert(db, d["user_id"], "sl_hit", "Stop Loss (1.095) hit for X at 1.0949", tid)
+    db.commit()
+
+    active_before = [a for a in client.get("/api/alerts/", headers=d["headers"]).json() if a["trade_id"] == tid]
+    assert len(active_before) == 1
+
+    alert_service.rearm(db, tid, "sl_hit")
+    db.commit()
+    alert_service.create_alert(db, d["user_id"], "sl_hit", "Stop Loss (1.095) hit for X at 1.0940", tid)
+    db.commit()
+
+    active_after = [a for a in client.get("/api/alerts/", headers=d["headers"]).json() if a["trade_id"] == tid]
+    assert len(active_after) == 1  # superseded alert excluded; only latest breach shown
+
+
+def test_create_trade_rejects_preclosed_status(client, test_user_data):
+    d = test_user_data
+    res = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": d["strategy_id"],
+        "instrument_id": d["instrument_id"],
+        "direction": "long",
+        "status": "closed",
+        "entry_price": 1.1000,
+        "size": 1.0,
+    })
+    assert res.status_code == 422
+
+
+def test_restore_validation_returns_400_and_preferences_roundtrip(client, db, test_user_data):
+    import io
+    import json
+    import zipfile
+
+    d = test_user_data
+
+    # 1. Invalid restore ZIP with an unmapped strategy_id must return 400 (not 500)
+    bad_zip = io.BytesIO()
+    with zipfile.ZipFile(bad_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("trades.json", json.dumps([{
+            "id": 999, "strategy_id": 888888, "instrument_id": d["instrument_id"],
+            "direction": "long", "status": "open", "entry_price": 1.1, "size": 1.0,
+            "future_unknown_col": "ignored"
+        }]))
+    bad_zip.seek(0)
+
+    r_bad = client.post(
+        "/api/restore/",
+        headers=d["headers"],
+        data={"password": "testpass"},
+        files={"file": ("broken.zip", bad_zip.getvalue(), "application/zip")},
+    )
+    assert r_bad.status_code == 400, r_bad.text
+    assert "unmapped strategy" in r_bad.json()["detail"].lower()
+
+    # 2. Save preferences -> download backup -> verify user_preferences.json is included
+    p_put = client.put("/api/settings/preferences", headers=d["headers"], json={
+        "theme": "light",
+        "default_strategy_ids": [d["strategy_id"]],
+        "refresh_secs": 45,
+    })
+    assert p_put.status_code == 200, p_put.text
+
+    b_res = client.get("/api/backup/download", headers=d["headers"])
+    assert b_res.status_code == 200, b_res.text
+    with zipfile.ZipFile(io.BytesIO(b_res.content), "r") as zf:
+        assert "user_preferences.json" in zf.namelist()
+        prefs_dump = json.loads(zf.read("user_preferences.json").decode("utf-8"))
+        assert len(prefs_dump) == 1
+        assert prefs_dump[0]["refresh_secs"] == 45
+        assert prefs_dump[0]["theme"] == "light"

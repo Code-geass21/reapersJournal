@@ -77,7 +77,7 @@ export default function TradeDetail() {
     const [attachments, setAttachments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const { liveData } = useLivePrices(3);
+    const { liveData } = useLivePrices();
     const tradeLiveData = liveData[id];
 
     // Execution / Closure State

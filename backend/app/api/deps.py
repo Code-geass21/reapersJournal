@@ -15,6 +15,9 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 # FIX FOR BUG 66: Simple in-memory cache to save 1 query per API request
 _maintenance_cache = {"is_active": False, "expires_at": 0}
 
+def invalidate_maintenance_cache():
+    _maintenance_cache["expires_at"] = 0
+
 # FIX FOR BUG 96 & 31: Use session.info instead of a ContextVar for session isolation
 @event.listens_for(Session, "after_begin")
 def receive_after_begin(session, transaction, connection):

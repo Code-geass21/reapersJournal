@@ -307,7 +307,13 @@ export default function TradeForm() {
                             style={{ width: '100%', padding: '0.5rem' }}
                             required
                         >
-                            {strategies.filter(s => s.is_active).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                            {strategies
+                                .filter(s => s.is_active || (id && s.id === parseInt(trade.strategy_id)))
+                                .map(s => (
+                                    <option key={s.id} value={s.id}>
+                                        {s.name}{!s.is_active ? ' (Archived)' : ''}
+                                    </option>
+                                ))}
                         </select>
                     </div>
                 </div>

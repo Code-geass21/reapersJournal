@@ -15,10 +15,11 @@ def get_alerts(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Fetch active alerts (new or seen) for the user."""
+    """Fetch active alerts (new or seen, non-superseded) for the user."""
     return db.query(Alert).filter(
         Alert.user_id == current_user.id,
-        Alert.status.in_(['new', 'seen'])
+        Alert.status.in_(['new', 'seen']),
+        Alert.superseded.is_(False),
     ).order_by(Alert.created_at.desc()).all()
 
 @router.post("/{alert_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)

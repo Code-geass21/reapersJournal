@@ -2,108 +2,103 @@ import api from './api';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 
+const csvEscape = (val) => {
+    if (val === null || val === undefined) return '';
+    const str = String(val);
+    return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+};
+
 export const exportTradesToCSV = async (strategyId = null) => {
     try {
-        let url = '/trades/';
-        if (strategyId) {
-            url += `?strategy_id=${strategyId}`;
-        }
-
-        const res = await api.get(url);
-        const trades = res.data;
+        const url = strategyId ? `/trades/?strategy_id=${strategyId}` : '/trades/';
+        const [tradesRes, instRes] = await Promise.all([
+            api.get(url),
+                                                       api.get('/instruments/?include_inactive=true')
+        ]);
+        const trades = tradesRes.data;
+        const instruments = instRes.data;
 
         if (!trades || trades.length === 0) {
-            alert("No trades to export.");
+            alert('No trades to export.');
             return;
         }
 
-        // Define headers
         const headers = [
-            "ID", "Status", "Direction", "Entry Price", "Exit Price",
-            "Size", "Realized P&L", "R-Multiple", "Emotion", "Tags", "Opened At"
+            'ID', 'Status', 'Pair', 'Direction', 'Entry Price', 'Exit Price',
+            'Size', 'Realized P&L', 'R-Multiple', 'Session', 'Emotion', 'Tags', 'Opened At (UTC)'
         ];
 
-        // Map data rows
-        const rows = trades.map(t => [
-            t.id,
-            t.status,
-            t.direction,
-            t.entry_price,
-            t.exit_price || '',
-            t.size,
-            t.pnl_realized || '',
-            t.r_multiple || '',
-            t.emotion || '',
-            t.tags ? t.tags.join(';') : '',
+        const rows = trades.map(t => {
+            const inst = instruments.find(i => i.id === t.instrument_id);
+            return [
+                t.id,
+                t.status,
+                inst ? inst.symbol : t.instrument_id,
+                t.direction,
+                t.entry_price,
+                t.exit_price !== null && t.exit_price !== undefined ? t.exit_price : '',
+                t.size,
+                t.pnl_realized !== null && t.pnl_realized !== undefined ? t.pnl_realized : '',
+                t.r_multiple !== null && t.r_multiple !== undefined ? t.r_multiple : '',
+                t.forex_session || '',
+                t.emotion || '',
+                t.tags ? t.tags.join(';') : '',
                                 new Date(t.opened_at).toISOString()
-        ]);
+            ].map(csvEscape);
+        });
 
-        // Build CSV string
-        const csvContent = [
-            headers.join(','),
-            ...rows.map(e => e.join(','))
-        ].join('\n');
-
-        // Trigger download
+        const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement("a");
+        const link = document.createElement('a');
         const urlObj = URL.createObjectURL(blob);
-        link.setAttribute("href", urlObj);
-        link.setAttribute("download", `journal_export_${new Date().getTime()}.csv`);
+        link.setAttribute('href', urlObj);
+        link.setAttribute('download', `journal_export_${new Date().getTime()}.csv`);
         link.style.visibility = 'hidden';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        URL.revokeObjectURL(urlObj);
     } catch (err) {
-        console.error("Export failed", err);
-        alert("Failed to export data.");
+        console.error('Export failed', err);
+        alert('Failed to export data.');
     }
 };
 
-
 export const exportTradesToPDF = async (strategyId = null) => {
     try {
-        let url = '/trades/';
-        if (strategyId) url += `?strategy_id=${strategyId}`;
-
-        // BUG 24 FIX: Fetch instruments concurrently to map the ID to the Symbol
+        const url = strategyId ? `/trades/?strategy_id=${strategyId}` : '/trades/';
         const [tradesRes, instRes] = await Promise.all([
             api.get(url),
-                                                       api.get('/instruments/')
+                                                       api.get('/instruments/?include_inactive=true')
         ]);
 
         const trades = tradesRes.data;
         const instruments = instRes.data;
 
         if (!trades || trades.length === 0) {
-            alert("No trades to export.");
+            alert('No trades to export.');
             return;
         }
 
         const doc = new jsPDF('landscape');
         doc.text("Reaper's Journal - Trade Export", 14, 15);
 
-        const tableColumn = ["ID", "Status", "Pair", "Dir", "Entry", "Exit", "P&L", "R-Mult", "Emotion", "Date"];
-        const tableRows = [];
-
-        trades.forEach(t => {
-            // Find the human-readable symbol
+        const tableColumn = ['ID', 'Status', 'Pair', 'Dir', 'Entry', 'Exit', 'P&L', 'R-Mult', 'Emotion', 'Date'];
+        const tableRows = trades.map(t => {
             const inst = instruments.find(i => i.id === t.instrument_id);
             const symbol = inst ? inst.symbol : t.instrument_id;
-
-            const tradeData = [
+            return [
                 t.id,
                 t.status,
-                symbol, // Replaced t.instrument_id with symbol
+                symbol,
                 t.direction,
                 t.entry_price,
-                t.exit_price || '—',
-                t.pnl_realized !== null ? `$${t.pnl_realized}` : '—',
-                t.r_multiple || '—',
+                t.exit_price !== null && t.exit_price !== undefined ? t.exit_price : '—',
+                t.pnl_realized !== null && t.pnl_realized !== undefined ? `$${t.pnl_realized}` : '—',
+                t.r_multiple !== null && t.r_multiple !== undefined ? t.r_multiple : '—',
                 t.emotion || '—',
-                new Date(t.opened_at).toLocaleDateString()
+                new Date(t.opened_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
             ];
-            tableRows.push(tradeData);
         });
 
         doc.autoTable({
@@ -117,8 +112,8 @@ export const exportTradesToPDF = async (strategyId = null) => {
 
         doc.save(`journal_export_${new Date().getTime()}.pdf`);
     } catch (err) {
-        console.error("PDF Export failed", err);
-        alert("Failed to export PDF.");
+        console.error('PDF Export failed', err);
+        alert('Failed to export PDF.');
     }
 };
 

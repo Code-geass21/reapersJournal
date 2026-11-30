@@ -5,6 +5,7 @@ from app.models.attachment import Attachment
 from app.models.instrument import Market, Instrument
 from app.models.app_log import AppLog
 from app.models.alert import Alert
+from app.models.preference import UserPreference
 
 # The master contract for backup and restore.
 # Order is strictly topological (parents before children) for safe restoration.
@@ -28,6 +29,11 @@ BACKUP_REGISTRY = [
         "name": "strategies",
         "model": Strategy,
         "user_filter": lambda query, user_id: query.filter(Strategy.user_id == user_id)
+    },
+    {
+        "name": "user_preferences",
+        "model": UserPreference,
+        "user_filter": lambda query, user_id: query.filter(UserPreference.user_id == user_id)
     },
     {
         "name": "strategy_rules",

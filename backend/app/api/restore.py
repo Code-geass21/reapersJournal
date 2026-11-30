@@ -43,6 +43,8 @@ def restore_backup(
 
         return {"detail": "Restore completed successfully."}
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Restore failed: {str(e)}")
 

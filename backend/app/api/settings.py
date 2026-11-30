@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from typing import Any, List, Optional
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.api.deps import get_current_user, get_admin_user
+from app.api.deps import get_current_user, get_admin_user, invalidate_maintenance_cache
 from app.models.user import User
 from app.models.preference import UserPreference
 from app.schemas.setting import UserPreferenceOut, UserPreferenceUpdate
@@ -63,6 +63,8 @@ def update_global_setting(
     setting.value = setting_in.value
     db.commit()
     db.refresh(setting)
+    if key == "maintenance_mode":
+        invalidate_maintenance_cache()
     return setting
 
 

@@ -114,16 +114,34 @@ def process_restore(db: Session, user_id: int, zip_filepath: str):
                             else:
                                 raise HTTPException(status_code=400, detail="Restore aborted: Unmapped trade detected.")
 
+                        # Remap default_strategy_ids in user_preferences to new strategy IDs
+                        if table_def["name"] == "user_preferences" and row_data.get("default_strategy_ids"):
+                            row_data["default_strategy_ids"] = [
+                                id_map["strategies"][old_sid]
+                                for old_sid in row_data["default_strategy_ids"]
+                                if old_sid in id_map["strategies"]
+                            ]
+
                         if table_def["name"] == "attachments":
                             if row_data.get("owner_type") == "trade":
-                                if row_data.get('owner_id') is not None and row_data['owner_id'] in id_map["trades"]:
-                                    row_data['owner_id'] = id_map["trades"][row_data['owner_id']]
+                                old_owner = row_data.get("owner_id")
+                                if old_owner is not None and old_owner in id_map["trades"]:
+                                    row_data["owner_id"] = id_map["trades"][old_owner]
+                                else:
+                                    raise HTTPException(
+                                        status_code=400,
+                                        detail="Restore aborted: Unmapped trade attachment detected."
+                                    )
                             elif row_data.get("owner_type") == "avatar":
-                                row_data['owner_id'] = user_id
+                                row_data["owner_id"] = user_id
+
+                        # Filter out any columns not present on the target model (forward/backward schema safety)
+                        valid_cols = {c.name for c in table_def["model"].__table__.columns}
+                        clean_row = {k: v for k, v in row_data.items() if k in valid_cols}
 
                         # Map instrument IDs safely by verifying the symbol against the DB
                         if table_def["name"] == "instruments":
-                            symbol = row_data.get('symbol')
+                            symbol = clean_row.get('symbol')
                             if symbol in symbol_to_id:
                                 if old_id:
                                     id_map["instruments"][old_id] = symbol_to_id[symbol]
@@ -135,7 +153,7 @@ def process_restore(db: Session, user_id: int, zip_filepath: str):
                                         detail=f"Restore aborted: Unknown instrument '{symbol}'. Normal users cannot create global instruments."
                                     )
 
-                                new_inst = Instrument(**row_data)
+                                new_inst = Instrument(**clean_row)
                                 db.add(new_inst)
                                 db.flush()
                                 symbol_to_id[symbol] = new_inst.id
@@ -144,13 +162,13 @@ def process_restore(db: Session, user_id: int, zip_filepath: str):
                             continue
 
                         # Apply the instrument ID mapping if this row relies on an instrument
-                        if row_data.get('instrument_id') is not None:
-                            if row_data['instrument_id'] in id_map["instruments"]:
-                                row_data['instrument_id'] = id_map["instruments"][row_data['instrument_id']]
+                        if clean_row.get('instrument_id') is not None:
+                            if clean_row['instrument_id'] in id_map["instruments"]:
+                                clean_row['instrument_id'] = id_map["instruments"][clean_row['instrument_id']]
                             else:
                                 raise HTTPException(status_code=400, detail="Restore aborted: Unknown instrument ID.")
 
-                        new_record = table_def["model"](**row_data)
+                        new_record = table_def["model"](**clean_row)
                         db.add(new_record)
                         db.flush()
 

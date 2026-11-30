@@ -105,6 +105,7 @@ class TradeBase(BaseModel):
 
 
 class TradeCreate(TradeBase):
+    status: Literal['open'] = 'open'
     opened_at: Optional[datetime] = None
     condition_checks: List[TradeConditionCheckCreate] = []
     initial_execution: Optional[InitialTradeExecution] = None

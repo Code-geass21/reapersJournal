@@ -31,7 +31,7 @@ export default function Journal() {
     const [importError, setImportError] = useState('');
     const [refreshKey, setRefreshKey] = useState(0);
 
-    const { liveData } = useLivePrices(3);
+    const { liveData } = useLivePrices();
 
     // Fetch master data once
     useEffect(() => {

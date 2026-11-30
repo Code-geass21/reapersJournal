@@ -1,10 +1,43 @@
 import { useState, useEffect, useCallback } from 'react';
-import api from '../utils/api';
+import api, { cachedGet, getCached } from '../utils/api';
 
-export function useLivePrices(refreshIntervalSecs = 3) {
+const resolveRefreshSecs = (overrideSecs) => {
+    if (typeof overrideSecs === 'number' && overrideSecs >= 5) return overrideSecs;
+    const cached = getCached('/settings/preferences');
+    const saved = Number(cached?.refresh_secs);
+    return Number.isFinite(saved) && saved >= 10 ? saved : 30;
+};
+
+export function useLivePrices(overrideIntervalSecs = null) {
     const [liveData, setLiveData] = useState({});
     const [error, setError] = useState(null);
     const [isMaintenance, setIsMaintenance] = useState(false);
+    const [intervalSecs, setIntervalSecs] = useState(() => resolveRefreshSecs(overrideIntervalSecs));
+
+    useEffect(() => {
+        if (typeof overrideIntervalSecs === 'number' && overrideIntervalSecs >= 5) {
+            setIntervalSecs(overrideIntervalSecs);
+            return;
+        }
+        let mounted = true;
+        const syncPref = () => {
+            if (!localStorage.getItem('token')) return;
+            cachedGet('/settings/preferences')
+            .then(res => {
+                const saved = Number(res.data?.refresh_secs);
+                if (mounted && Number.isFinite(saved) && saved >= 10) {
+                    setIntervalSecs(saved);
+                }
+            })
+            .catch(() => {});
+        };
+        syncPref();
+        window.addEventListener('preferences-updated', syncPref);
+        return () => {
+            mounted = false;
+            window.removeEventListener('preferences-updated', syncPref);
+        };
+    }, [overrideIntervalSecs]);
 
     useEffect(() => {
         const handleMaintenance = () => setIsMaintenance(true);
@@ -18,10 +51,8 @@ export function useLivePrices(refreshIntervalSecs = 3) {
     }, []);
 
     const fetchPrices = useCallback(async () => {
-        // REMOVED the strict `if (isMaintenance) return;` block so it can attempt a recovery poll
         try {
             if (!localStorage.getItem('token')) return;
-
             const res = await api.get('/prices/open');
             const dataDict = {};
             res.data.forEach(item => {
@@ -30,7 +61,7 @@ export function useLivePrices(refreshIntervalSecs = 3) {
             setLiveData(dataDict);
             setError(null);
         } catch (err) {
-            console.error("Failed to fetch live prices", err);
+            console.error('Failed to fetch live prices', err);
             setError(err);
             if (err.response && err.response.status === 503) {
                 setIsMaintenance(true);
@@ -41,19 +72,15 @@ export function useLivePrices(refreshIntervalSecs = 3) {
     useEffect(() => {
         let isMounted = true;
         fetchPrices();
-
-        // FIX FOR BUG 76: Back-off polling to 30s during maintenance to avoid spamming the offline backend
-        const currentInterval = isMaintenance ? 30000 : refreshIntervalSecs * 1000;
-
+        const currentInterval = isMaintenance ? 30000 : intervalSecs * 1000;
         const intervalId = setInterval(() => {
             if (isMounted) fetchPrices();
         }, currentInterval);
-
             return () => {
                 isMounted = false;
                 clearInterval(intervalId);
             };
-    }, [fetchPrices, refreshIntervalSecs, isMaintenance]);
+    }, [fetchPrices, intervalSecs, isMaintenance]);
 
     return { liveData, error, forceRefresh: fetchPrices };
 }

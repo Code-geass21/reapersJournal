@@ -41,7 +41,7 @@ export default function TopBar() {
             await api.post(`/alerts/${alertId}/confirm-close`);
             setAlerts(alerts.filter(a => a.id !== alertId));
         } catch (err) {
-            alert("Failed to confirm trade closure. It may already be closed.");
+            alert(err.response?.data?.detail || 'Failed to confirm trade closure. It may already be closed.');
         }
     };
 
