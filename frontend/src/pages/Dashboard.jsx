@@ -8,7 +8,7 @@ import {
 } from 'recharts';
 import NewsPanel from '../components/NewsPanel';
 import StrategyPicker from '../components/StrategyPicker';
-import DateRangePicker from '../components/DatePicker';
+import { DateRangePicker } from '../components/DatePicker';
 
 const buildPerfUrl = (strats, start, end) => {
     const params = new URLSearchParams();
