@@ -22,7 +22,7 @@ function ReaperShadowBackdrop({ isDark }) {
 
     return (
         <img
-            src="/favicon.png?v=1"
+            src="/favicon.png?v=2"
             alt=""
             aria-hidden="true"
             style={{
@@ -72,24 +72,22 @@ function ExitDoorIcon() {
 export default function Sidebar() {
     const { theme, toggleTheme } = useTheme();
     const { logout } = useAuth();
-    const [profile, setProfile] = useState(() => getCached('/users/me') || null);
+    const [profile, setProfile] = useState(() => getCached('/users/me'));
     const [avatarUrl, setAvatarUrl] = useState(null);
     const avatarUrlRef = useRef(null);
+    const loadedAvatarIdRef = useRef(null);
 
     const loadProfile = async () => {
         try {
             if (!localStorage.getItem('token')) return;
 
-            const cachedUser = getCached('/users/me');
-            if (cachedUser) setProfile(cachedUser);
-
             const res = await cachedGet('/users/me');
             setProfile(res.data);
 
-            if (res.data.avatar_attachment_id) {
-                const timestamp = new Date().getTime();
+            const nextAvatarId = res.data.avatar_attachment_id;
+            if (nextAvatarId && loadedAvatarIdRef.current !== nextAvatarId) {
                 const avatarRes = await api.get(
-                    `/attachments/${res.data.avatar_attachment_id}/file?t=${timestamp}`,
+                    `/attachments/${nextAvatarId}/file`,
                     { responseType: 'blob' }
                 );
 
@@ -99,6 +97,7 @@ export default function Sidebar() {
 
                 const nextUrl = URL.createObjectURL(avatarRes.data);
                 avatarUrlRef.current = nextUrl;
+                loadedAvatarIdRef.current = nextAvatarId;
                 setAvatarUrl(nextUrl);
             }
         } catch (err) {

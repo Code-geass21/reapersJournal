@@ -67,10 +67,25 @@ api.interceptors.response.use(
     }
 );
 
-export async function cachedGet(url, config) {
-    const res = await api.get(url, config);
-    setCached(url, res.data);
-    return res;
+const inFlightGets = new Map();
+
+export function cachedGet(url, config) {
+    // Only deduplicate standard GETs without custom responseType/params
+    if (!config && inFlightGets.has(url)) {
+        return inFlightGets.get(url);
+    }
+
+    const req = api.get(url, config)
+    .then((res) => {
+        if (!config) setCached(url, res.data);
+        return res;
+    })
+    .finally(() => {
+        if (!config) inFlightGets.delete(url);
+    });
+
+        if (!config) inFlightGets.set(url, req);
+        return req;
 }
 
 export { getCached, setCached, clearApiCache };

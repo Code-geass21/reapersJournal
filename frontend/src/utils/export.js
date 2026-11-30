@@ -1,6 +1,4 @@
 import api from './api';
-import jsPDF from 'jspdf';
-import 'jspdf-autotable';
 
 const csvEscape = (val) => {
     if (val === null || val === undefined) return '';
@@ -66,10 +64,11 @@ export const exportTradesToCSV = async (strategyId = null) => {
 
 export const exportTradesToPDF = async (strategyId = null) => {
     try {
-        const url = strategyId ? `/trades/?strategy_id=${strategyId}` : '/trades/';
-        const [tradesRes, instRes] = await Promise.all([
-            api.get(url),
-                                                       api.get('/instruments/?include_inactive=true')
+        const [{ default: jsPDF }, , tradesRes, instRes] = await Promise.all([
+            import('jspdf'),
+                                                                             import('jspdf-autotable'),
+                                                                             api.get(strategyId ? `/trades/?strategy_id=${strategyId}` : '/trades/'),
+                                                                             api.get('/instruments/?include_inactive=true'),
         ]);
 
         const trades = tradesRes.data;

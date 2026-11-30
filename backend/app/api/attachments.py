@@ -87,7 +87,11 @@ def get_attachment_file(
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="File missing from disk")
 
-    return FileResponse(file_path, media_type=attachment.mime)
+    return FileResponse(
+        file_path,
+        media_type=attachment.mime,
+        headers={"Cache-Control": "private, max-age=86400, immutable"},
+    )
 
 
 @router.delete("/{attachment_id}", status_code=status.HTTP_204_NO_CONTENT)

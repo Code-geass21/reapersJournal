@@ -1,9 +1,16 @@
+import io
 import os
 import shutil
 import uuid
-from fastapi import UploadFile, HTTPException
+from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from app.models.attachment import Attachment
+
+try:
+    from PIL import Image, ImageOps
+except ImportError:
+    Image = None
+    ImageOps = None
 
 UPLOAD_DIR = "/app/uploads"
 
@@ -39,25 +46,40 @@ def save_attachment(
     clean_tag = normalize_tag(tag) if owner_type == "trade" else None
     clean_caption = caption.strip() if caption and caption.strip() else None
 
-    # Generate a unique filename to prevent collisions (e.g., two images named "chart.png")
-    ext = os.path.splitext(file.filename)[1]
-    unique_filename = f"{uuid.uuid4().hex}{ext}"
-    file_path = os.path.join(UPLOAD_DIR, unique_filename)
+    ext = os.path.splitext(file.filename or "")[1]
+    content_type = file.content_type
 
-    # Save the physical file to the Docker volume
-    try:
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Could not save file to disk: {e}")
+    if owner_type == "avatar" and Image is not None:
+        unique_filename = f"{uuid.uuid4().hex}.webp"
+        file_path = os.path.join(UPLOAD_DIR, unique_filename)
+        try:
+            raw_bytes = file.file.read()
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                img = ImageOps.exif_transpose(img).convert("RGBA")
+                img = ImageOps.fit(img, (256, 256), method=Image.Resampling.LANCZOS)
+                img.save(file_path, format="WEBP", quality=82, method=4)
+            content_type = "image/webp"
+        except Exception:
+            # Fallback to raw save if file is non-standard image format
+            unique_filename = f"{uuid.uuid4().hex}{ext}"
+            file_path = os.path.join(UPLOAD_DIR, unique_filename)
+            with open(file_path, "wb") as buffer:
+                buffer.write(raw_bytes)
+    else:
+        unique_filename = f"{uuid.uuid4().hex}{ext}"
+        file_path = os.path.join(UPLOAD_DIR, unique_filename)
+        try:
+            with open(file_path, "wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Could not save file to disk: {e}")
 
-    # Create DB tracking record
     db_attachment = Attachment(
         user_id=user_id,
         owner_type=owner_type,
         owner_id=owner_id,
         path=unique_filename,
-        mime=file.content_type,
+        mime=content_type,
         size=os.path.getsize(file_path),
         tag=clean_tag,
         caption=clean_caption,
