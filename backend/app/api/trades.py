@@ -30,6 +30,7 @@ def trigger_background_price_and_alerts():
 def get_trades(
     strategy_id: int = None,
     status: str = None,
+    session: str = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -38,6 +39,8 @@ def get_trades(
         query = query.filter(Trade.strategy_id == strategy_id)
     if status:
         query = query.filter(Trade.status == status)
+    if session:
+        query = query.filter(Trade.forex_session == session)
     return query.order_by(Trade.opened_at.desc()).all()
 
 

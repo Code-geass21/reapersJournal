@@ -3,6 +3,7 @@ import api, { cachedGet, getCached } from '../utils/api';
 import { Link } from 'react-router-dom';
 import LivePriceBadge from '../components/LivePriceBadge';
 import { useLivePrices } from '../hooks/useLivePrices';
+import { SESSION_COLORS } from '../utils/sessions';
 
 export default function Journal() {
     const [trades, setTrades] = useState(() => getCached('/trades/') || []);
@@ -14,6 +15,7 @@ export default function Journal() {
     // Filters
     const [filterStrategy, setFilterStrategy] = useState('');
     const [filterStatus, setFilterStatus] = useState('');
+    const [filterSession, setFilterSession] = useState('');
 
     // Bulk Import State
     const [showImport, setShowImport] = useState(false);
@@ -57,6 +59,7 @@ export default function Journal() {
             const params = new URLSearchParams();
             if (filterStrategy) params.append('strategy_id', filterStrategy);
             if (filterStatus) params.append('status', filterStatus);
+            if (filterSession) params.append('session', filterSession);
             if (params.toString()) url += `?${params.toString()}`;
 
             const cached = getCached(url);
@@ -77,7 +80,7 @@ export default function Journal() {
             }
         };
         fetchTrades();
-    }, [filterStrategy, filterStatus, refreshKey]);
+    }, [filterStrategy, filterStatus, filterSession, refreshKey]);
 
     const handleDelete = async (tradeId) => {
         if (!window.confirm("Delete this trade? This cannot be undone.")) return;
@@ -259,22 +262,33 @@ export default function Journal() {
                 </div>
             )}
 
-            {/* NEW: Filter Bar */}
-            <div style={{ display: 'flex', gap: '1rem', marginBottom: '2rem', background: 'var(--bg-panel)', padding: '1rem', borderRadius: '8px' }}>
-                <div style={{ flex: 1 }}>
+            {/* Filter Bar */}
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '2rem', background: 'var(--bg-panel)', padding: '1rem', borderRadius: '8px', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: '180px' }}>
                     <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.25rem', textTransform: 'uppercase' }}>Strategy</label>
                     <select value={filterStrategy} onChange={e => setFilterStrategy(e.target.value)} style={{ width: '100%', padding: '0.5rem', background: 'var(--bg-color)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '4px' }}>
                         <option value="">All Strategies</option>
                         {strategies.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
                 </div>
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: '180px' }}>
                     <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.25rem', textTransform: 'uppercase' }}>Status</label>
                     <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={{ width: '100%', padding: '0.5rem', background: 'var(--bg-color)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '4px' }}>
                         <option value="">All Statuses</option>
                         <option value="open">Open</option>
                         <option value="closed">Closed</option>
                         <option value="cancelled">Cancelled</option>
+                    </select>
+                </div>
+                <div style={{ flex: 1, minWidth: '180px' }}>
+                    <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.25rem', textTransform: 'uppercase' }}>Session</label>
+                    <select value={filterSession} onChange={e => setFilterSession(e.target.value)} style={{ width: '100%', padding: '0.5rem', background: 'var(--bg-color)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '4px' }}>
+                        <option value="">All Sessions</option>
+                        <option value="Tokyo">Tokyo</option>
+                        <option value="London">London</option>
+                        <option value="London_NY_Overlap">London NY Overlap</option>
+                        <option value="New_York">New York</option>
+                        <option value="Sydney">Sydney</option>
                     </select>
                 </div>
             </div>
@@ -305,13 +319,22 @@ export default function Journal() {
                             <div key={trade.id} style={{ background: 'var(--bg-panel)', padding: '1.25rem', borderRadius: '8px', borderLeft: `4px solid ${isLong ? '#22c55e' : '#ef4444'}` }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
                                     <div>
-                                        <h3 style={{ margin: '0 0 0.25rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                        <h3 style={{ margin: '0 0 0.25rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                                             <Link to={`/journal/${trade.id}`} style={{ color: 'var(--accent)', textDecoration: 'none' }}>
                                                 {inst?.symbol || 'Unknown'} →
                                             </Link>
                                             <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem', borderRadius: '4px', background: isLong ? '#22c55e20' : '#ef444420', color: isLong ? '#22c55e' : '#ef4444', textTransform: 'uppercase' }}>
                                                 {trade.direction}
                                             </span>
+                                            {trade.forex_session && (
+                                                <span style={{
+                                                    fontSize: '0.7rem', padding: '0.18rem 0.5rem', borderRadius: '4px', fontWeight: 'bold',
+                                                    background: (SESSION_COLORS[trade.forex_session] || SESSION_COLORS.London).bg,
+                                                    color: (SESSION_COLORS[trade.forex_session] || SESSION_COLORS.London).text,
+                                                }}>
+                                                    {trade.forex_session.replace(/_/g, ' ')}
+                                                </span>
+                                            )}
                                             {trade.status === 'open' && (
                                                 <LivePriceBadge liveData={tradeLiveData} isLong={isLong} />
                                             )}

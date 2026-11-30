@@ -10,6 +10,7 @@ from app.models.strategy import Strategy, StrategyRule
 from app.schemas.trade import TradeCreate, TradeUpdate, TradeExecutionCreate, TradeSwapCreate
 from app.services import pnl_service, log_service, alert_service, risk_service
 from app.utils.trading_math import calculate_quote_pnl
+from app.utils.forex_sessions import get_forex_session
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CENT = Decimal("0.01")
@@ -259,6 +260,7 @@ def create_trade(db: Session, user_id: int, trade_in: TradeCreate) -> Trade:
     else:
         opened_at = datetime.now(timezone.utc)
     trade_data['opened_at'] = opened_at
+    trade_data['forex_session'] = get_forex_session(opened_at)
 
     trade_data['commission'] = Decimal(str(trade_in.commission or 0)).quantize(CENT, rounding=ROUND_HALF_UP)
     trade_data['spread_usd'] = _compute_spread_usd(
@@ -418,7 +420,9 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
 
     if 'opened_at' in update_data and update_data['opened_at'] is not None:
         dt_open = update_data['opened_at']
-        update_data['opened_at'] = dt_open.replace(tzinfo=timezone.utc) if dt_open.tzinfo is None else dt_open.astimezone(timezone.utc)
+        norm_open = dt_open.replace(tzinfo=timezone.utc) if dt_open.tzinfo is None else dt_open.astimezone(timezone.utc)
+        update_data['opened_at'] = norm_open
+        update_data['forex_session'] = get_forex_session(norm_open)
 
     if trade.status == 'open' and ('entry_price' in update_data or 'size' in update_data or 'opened_at' in update_data):
         entry_exec = db.query(TradeExecution).filter(

@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.user import User
+from app.utils.forex_sessions import get_forex_session as _forex_session
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ZERO = Decimal("0")
@@ -98,21 +99,6 @@ def _iso_ist(dt: Any) -> str:
 def _fmt_ist_human(dt: Any) -> str:
     u = _to_utc(dt)
     return u.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S") if u else ""
-
-
-def _forex_session(dt_utc: Optional[datetime]) -> str:
-    if dt_utc is None:
-        return ""
-    h = dt_utc.hour
-    if 13 <= h < 17:
-        return "London_NY_Overlap"
-    if 8 <= h < 13:
-        return "London"
-    if 17 <= h < 22:
-        return "New_York"
-    if 0 <= h < 8:
-        return "Tokyo"
-    return "Sydney"
 
 
 def _parse_ist_bound(date_str: Optional[str], end_of_day: bool = False) -> Optional[datetime]:
@@ -1032,7 +1018,7 @@ def build_analytics_bundle(
                 "open_day_of_week": opened_ist.strftime("%A") if opened_ist else "",
                 "open_hour_utc": opened_utc.hour if opened_utc else None,
                 "open_hour_ist": opened_ist.hour if opened_ist else None,
-                "forex_session": _forex_session(opened_utc),
+                "forex_session": t.get("forex_session") or (_forex_session(opened_utc) if opened_utc else ""),
                 "hold_duration_mins": hold_mins,
                 "hold_duration_hours": hold_hours,
                 "entry_price": entry_price,

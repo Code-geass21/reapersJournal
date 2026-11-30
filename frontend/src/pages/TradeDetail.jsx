@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import api from '../utils/api';
 import LivePriceBadge from '../components/LivePriceBadge';
 import { useLivePrices } from '../hooks/useLivePrices';
+import { SESSION_COLORS } from '../utils/sessions';
 
 const toISTDateTimeLocal = (input = new Date()) => {
     const dt = typeof input === 'string' ? new Date(input) : input;
@@ -200,7 +201,7 @@ export default function TradeDetail() {
             {/* Header Section */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '2rem', padding: '1.5rem', background: 'var(--bg-panel)', borderRadius: '8px', borderLeft: `4px solid ${isLong ? '#22c55e' : '#ef4444'}` }}>
                 <div>
-                    <h2 style={{ margin: '0 0 0.5rem 0', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <h2 style={{ margin: '0 0 0.5rem 0', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                         {instrument?.symbol}
                         <span style={{ fontSize: '0.875rem', padding: '0.2rem 0.5rem', borderRadius: '4px', background: isLong ? '#22c55e20' : '#ef444420', color: isLong ? '#22c55e' : '#ef4444', textTransform: 'uppercase' }}>
                             {trade.direction}
@@ -208,6 +209,15 @@ export default function TradeDetail() {
                         <span style={{ fontSize: '0.875rem', padding: '0.2rem 0.5rem', borderRadius: '4px', background: trade.status === 'open' ? '#eab30820' : 'var(--border-color)', color: trade.status === 'open' ? '#eab308' : 'var(--text-primary)', textTransform: 'uppercase' }}>
                             {trade.status}
                         </span>
+                        {trade.forex_session && (
+                            <span style={{
+                                fontSize: '0.7rem', padding: '0.18rem 0.5rem', borderRadius: '4px', fontWeight: 'bold',
+                                background: (SESSION_COLORS[trade.forex_session] || SESSION_COLORS.London).bg,
+                                color: (SESSION_COLORS[trade.forex_session] || SESSION_COLORS.London).text,
+                            }}>
+                                {trade.forex_session.replace(/_/g, ' ')}
+                            </span>
+                        )}
                         {trade.status === 'open' && <LivePriceBadge liveData={tradeLiveData} isLong={isLong} />}
                     </h2>
                     <div style={{ color: 'var(--text-muted)' }}>{strategy?.name} • Opened: {new Date(trade.opened_at).toLocaleString()}</div>

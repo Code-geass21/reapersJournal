@@ -129,6 +129,7 @@ class TradeOut(TradeBase):
     user_id: int
     opened_at: datetime
     closed_at: Optional[datetime] = None
+    forex_session: Optional[str] = None
     exit_price: Optional[float] = None
     fees: float = 0.0
     commission: float = 0.0

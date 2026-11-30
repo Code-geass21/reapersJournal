@@ -46,6 +46,7 @@ FIELD_LABELS: Dict[str, str] = {
     "tags": "Tags",
     "notes": "Notes",
     "rule_violations": "Rule Violations",
+    "forex_session": "Forex Session",
     # Strategies
     "name": "Name",
     "description": "Description",
@@ -162,7 +163,7 @@ def _fmt_val(key: str, val: Any, ctx: Dict[str, Dict[int, Any]]) -> str:
         return "Net Deposited Capital" if val == "net_funding" else "Current Strategy Balance"
     if key == "funding_mode":
         return "Systematic (SIP)" if val == "systematic" else "Manual"
-    if key in ("direction", "status", "emotion", "kind", "rule_type"):
+    if key in ("direction", "status", "emotion", "kind", "rule_type", "forex_session"):
         return str(val).replace("_", " ").title()
     if key == "rule_violations" and isinstance(val, dict):
         return f"{len(val)} breach(es)"

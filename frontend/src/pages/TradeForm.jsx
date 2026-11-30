@@ -3,6 +3,7 @@ import { useNavigate, useParams, Link } from 'react-router-dom';
 import api from '../utils/api';
 import ConditionChecklist from '../components/ConditionChecklist';
 import MarketPicker from '../components/MarketPicker';
+import { detectForexSessionFromIST, SESSION_COLORS } from '../utils/sessions';
 
 const toISTDateTimeLocal = (input = new Date()) => {
     const dt = typeof input === 'string' ? new Date(input) : input;
@@ -264,6 +265,8 @@ export default function TradeForm() {
         ? Number(selectedInst.pip_size) * Number(selectedInst.contract_size) * lotNum * fxApprox
         : 0;
 
+    const sessionPreview = detectForexSessionFromIST(trade.opened_at);
+
     return (
         <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
             <h2 style={{ marginBottom: '2rem' }}>{id ? 'Edit Trade' : 'Log New Trade'}</h2>
@@ -330,6 +333,22 @@ export default function TradeForm() {
                             disabled={trade.status === 'closed'}
                             style={{ width: '100%', padding: '0.5rem' }}
                         />
+                        {sessionPreview && (
+                            <div style={{ marginTop: '0.3rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', fontSize: '0.72rem' }}>
+                                <span style={{
+                                    padding: '0.12rem 0.45rem',
+                                    borderRadius: '4px',
+                                    fontWeight: 'bold',
+                                    background: (SESSION_COLORS[sessionPreview.session] || SESSION_COLORS.London).bg,
+                                    color: (SESSION_COLORS[sessionPreview.session] || SESSION_COLORS.London).text,
+                                }}>
+                                    {sessionPreview.label}
+                                </span>
+                                <span style={{ color: 'var(--text-muted)' }}>
+                                    UK: {sessionPreview.ukDst ? 'DST (12:30 IST)' : 'Std (13:30 IST)'} · US: {sessionPreview.usDst ? 'DST' : 'Std'}
+                                </span>
+                            </div>
+                        )}
                     </div>
                     <div style={{ flex: 1 }}>
                         <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>Entry Price</label>

@@ -13,6 +13,7 @@ from app.models.strategy import Strategy, StrategyDeposit, StrategyRule
 from app.models.trade import Trade, TradeExecution
 from app.schemas.strategy import StrategyRiskConfig
 from app.services import pnl_service
+from app.utils.forex_sessions import get_forex_session as _forex_session
 from app.utils.trading_math import calculate_quote_pnl
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -52,19 +53,6 @@ def _cashflow_utc(dep: StrategyDeposit) -> datetime:
     if dep.kind == "withdrawal":
         return datetime(dep.date.year, dep.date.month, dep.date.day, 23, 59, 59, tzinfo=IST).astimezone(timezone.utc)
     return datetime(dep.date.year, dep.date.month, dep.date.day, 0, 0, 0, tzinfo=IST).astimezone(timezone.utc)
-
-
-def _forex_session(dt_utc: datetime) -> str:
-    h = dt_utc.hour
-    if 13 <= h < 17:
-        return "London_NY_Overlap"
-    if 8 <= h < 13:
-        return "London"
-    if 17 <= h < 22:
-        return "New_York"
-    if 0 <= h < 8:
-        return "Tokyo"
-    return "Sydney"
 
 
 def _pct_of(usd: Optional[Decimal], base: Decimal) -> Optional[Decimal]:

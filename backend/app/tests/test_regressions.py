@@ -967,3 +967,57 @@ def test_strategy_broker_details_encrypted_password_and_funding_counts(client, d
     assert bal["withdrawal_count"] == 1
     assert bal["total_deposited"] == 6000.0
     assert bal["total_withdrawn"] == 500.0
+
+
+# ---------------- DST-Aware Forex Session Recording ----------------
+def test_trade_records_dst_aware_forex_session(client, db, test_user_data):
+    d = test_user_data
+    iid = d["instrument_id"]
+
+    # 1. UK Summer (BST, DST active): 12:30 IST = 07:00 UTC = 08:00 London -> London session
+    t_summer = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": d["strategy_id"], "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "size": 0.10,
+        "opened_at": "2026-07-15T12:30:00+05:30",
+    })
+    assert t_summer.status_code == 200, t_summer.text
+    assert t_summer.json()["forex_session"] == "London"
+
+    # 2. UK Winter (GMT, no DST): 12:30 IST = 07:00 UTC = 07:00 London (closed), 16:00 Tokyo -> Tokyo session
+    t_winter_early = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": d["strategy_id"], "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "size": 0.10,
+        "opened_at": "2026-01-15T12:30:00+05:30",
+    })
+    assert t_winter_early.status_code == 200, t_winter_early.text
+    assert t_winter_early.json()["forex_session"] == "Tokyo"
+    tid = t_winter_early.json()["id"]
+
+    # 3. UK Winter at 13:30 IST = 08:00 UTC = 08:00 London -> London session (editing opened_at updates session)
+    upd = client.put(f"/api/trades/{tid}", headers=d["headers"], json={
+        "opened_at": "2026-01-15T13:30:00+05:30",
+    })
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["forex_session"] == "London"
+
+    # 4. Summer Overlap (17:30 IST = 12:00 UTC = 13:00 London + 08:00 NY) vs Winter (17:30 IST = 12:00 London, 07:00 NY)
+    t_ov = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": d["strategy_id"], "instrument_id": iid, "direction": "short",
+        "entry_price": 1.1000, "size": 0.10,
+        "opened_at": "2026-07-15T17:30:00+05:30",
+    })
+    assert t_ov.status_code == 200, t_ov.text
+    assert t_ov.json()["forex_session"] == "London_NY_Overlap"
+
+    t_no_ov = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": d["strategy_id"], "instrument_id": iid, "direction": "short",
+        "entry_price": 1.1000, "size": 0.10,
+        "opened_at": "2026-01-15T17:30:00+05:30",
+    })
+    assert t_no_ov.status_code == 200, t_no_ov.text
+    assert t_no_ov.json()["forex_session"] == "London"
+
+    # 5. Filtering GET /api/trades/?session=London_NY_Overlap returns matching trades
+    filtered = client.get("/api/trades/?session=London_NY_Overlap", headers=d["headers"]).json()
+    assert any(t["id"] == t_ov.json()["id"] for t in filtered)
+    assert all(t["forex_session"] == "London_NY_Overlap" for t in filtered)

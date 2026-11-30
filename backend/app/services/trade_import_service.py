@@ -16,6 +16,7 @@ from app.models.strategy import Strategy, StrategyRule
 from app.models.trade import Trade, TradeConditionCheck, TradeExecution
 from app.schemas.trade import TradeConditionCheckCreate, TradeCreate
 from app.services import log_service, pnl_service, risk_service, trade_service
+from app.utils.forex_sessions import get_forex_session
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ZERO = Decimal("0")
@@ -505,6 +506,7 @@ def import_trades_from_excel(
                 notes=item["notes"],
                 tags=item["tags"],
                 emotion=item["emotion"],
+                forex_session=get_forex_session(item["opened_utc"]),
                 rule_violations=violations,
             )
             db.add(new_trade)
