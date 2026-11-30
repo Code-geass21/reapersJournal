@@ -65,3 +65,31 @@ textarea:disabled {
 body, div, span, button, input, select, textarea, table, th, td, tr, header, aside, main, nav {
     transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
+
+/* Recharts dark/light theme alignment */
+.recharts-rectangle.recharts-tooltip-cursor {
+    fill: rgba(148, 163, 184, 0.12) !important;
+}
+
+[data-theme="light"] .recharts-rectangle.recharts-tooltip-cursor {
+    fill: rgba(15, 23, 42, 0.06) !important;
+}
+
+.recharts-curve.recharts-tooltip-cursor {
+    stroke: var(--border-color) !important;
+}
+
+.recharts-default-tooltip {
+    background-color: var(--bg-color) !important;
+    border-color: var(--border-color) !important;
+    color: var(--text-primary) !important;
+}
+
+.recharts-tooltip-label {
+    color: var(--text-muted) !important;
+    margin-bottom: 4px !important;
+}
+
+.recharts-tooltip-item {
+    color: var(--text-primary) !important;
+}

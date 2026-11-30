@@ -58,10 +58,11 @@ const cardStyle = {
 };
 
 const tooltipStyle = {
-    background: 'var(--bg-color)',
+    backgroundColor: 'var(--bg-color)',
     border: '1px solid var(--border-color)',
     borderRadius: '6px',
     fontSize: '0.82rem',
+    color: 'var(--text-primary)',
 };
 
 function StatCard({ title, value, sub, color }) {
