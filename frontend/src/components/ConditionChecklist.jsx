@@ -136,7 +136,7 @@ export default function ConditionChecklist({ strategyId, initialChecks = [], onC
                     return (
                         <div key={pillar.id}>
                             <div style={{ fontSize: '0.72rem', fontWeight: 'bold', color: pillar.text, textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '0.45rem' }}>
-                                {pillar.code} — {pillar.label}
+                                {pillar.label}
                             </div>
 
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>

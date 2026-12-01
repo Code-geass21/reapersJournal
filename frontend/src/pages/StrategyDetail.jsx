@@ -149,7 +149,7 @@ export default function StrategyDetail() {
     const [revealing, setRevealing] = useState(false);
 
     const [riskStatus, setRiskStatus] = useState(null);
-    const [isRiskOpen, setIsRiskOpen] = useState(true);
+    const [isRiskOpen, setIsRiskOpen] = useState(false);
     const [savingRisk, setSavingRisk] = useState(false);
     const [riskForm, setRiskForm] = useState({
         capital_base: 'current_balance',
@@ -1162,7 +1162,6 @@ export default function StrategyDetail() {
                                                 fontSize: '0.8rem',
                                             }}
                                         >
-                                            <span style={{ opacity: 0.75, marginRight: '0.25rem' }}>{p.code}</span>
                                             {p.label}
                                         </button>
                                     );
@@ -1401,7 +1400,7 @@ export default function StrategyDetail() {
                                         padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 'bold',
                                         background: pillar.bg, color: pillar.text, textTransform: 'uppercase'
                                     }}>
-                                        {pillar.code} · {pillar.label}
+                                        {pillar.label}
                                     </span>
                                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>({group.length})</span>
                                 </div>

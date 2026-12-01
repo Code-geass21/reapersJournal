@@ -926,7 +926,7 @@ export default function Dashboard() {
                                                         <tr key={row.rule_id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                                                             <td style={{ padding: '0.55rem 0.4rem' }}>
                                                                 <span style={{ padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 'bold', background: pm.bg, color: pm.text }}>
-                                                                    {pm.code} · {pm.label}
+                                                                    {pm.label}
                                                                 </span>
                                                             </td>
                                                             <td style={{ padding: '0.55rem 0.4rem', fontWeight: 600, color: 'var(--text-primary)' }}>{row.label}</td>

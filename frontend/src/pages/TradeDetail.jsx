@@ -604,7 +604,7 @@ export default function TradeDetail() {
                             return (
                                 <div key={pillar.id}>
                                     <div style={{ fontSize: '0.72rem', fontWeight: 'bold', color: pillar.text, textTransform: 'uppercase', marginBottom: '0.45rem' }}>
-                                        {pillar.code} · {pillar.label}
+                                        {pillar.label}
                                     </div>
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                                         {group.map(rule => {
