@@ -2,6 +2,10 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../utils/api';
 import { DatePicker } from '../components/DatePicker';
+import {
+    CESTR_PILLARS, DATA_TYPES, NUMERIC_OPERATORS, TEXT_OPERATORS,
+    canonicalPillar, getPillarMeta, formatRuleSpec
+} from '../utils/cestr';
 
 function DualUnitInput({
     label,
@@ -174,14 +178,24 @@ export default function StrategyDetail() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
+    const EMPTY_RULE_FORM = {
+        rule_type: 'condition',
+        label: '',
+        is_required: true,
+        data_type: 'boolean',
+        operator: '>=',
+        target_value: '',
+        target_max: '',
+        unit: '',
+        options_text: '',
+        match_mode: 'any',
+        true_label: '',
+        false_label: '',
+    };
+
     const [isRuleFormOpen, setIsRuleFormOpen] = useState(false);
     const [editingRuleId, setEditingRuleId] = useState(null);
-    const [ruleForm, setRuleForm] = useState({
-        rule_type: 'entry',
-        label: '',
-        params: '{}',
-        is_required: true,
-    });
+    const [ruleForm, setRuleForm] = useState(EMPTY_RULE_FORM);
 
     const [isDepositFormOpen, setIsDepositFormOpen] = useState(false);
     const [newDeposit, setNewDeposit] = useState({
@@ -279,15 +293,25 @@ export default function StrategyDetail() {
     const resetRuleForm = () => {
         setIsRuleFormOpen(false);
         setEditingRuleId(null);
-        setRuleForm({ rule_type: 'entry', label: '', params: '{}', is_required: true });
+        setRuleForm(EMPTY_RULE_FORM);
     };
 
     const handleEditRuleClick = (rule) => {
+        const p = rule.params || {};
+        const dt = p.data_type || 'boolean';
         setRuleForm({
-            rule_type: rule.rule_type,
+            rule_type: canonicalPillar(rule.rule_type),
             label: rule.label,
-            params: JSON.stringify(rule.params, null, 2),
-            is_required: rule.is_required
+            is_required: rule.is_required,
+            data_type: dt,
+            operator: p.operator || (dt === 'text' ? 'equals' : '>='),
+            target_value: p.target_value !== undefined && p.target_value !== null ? String(p.target_value) : '',
+            target_max: p.target_max !== undefined && p.target_max !== null ? String(p.target_max) : '',
+            unit: p.unit || '',
+            options_text: Array.isArray(p.options) ? p.options.join(', ') : '',
+            match_mode: p.match_mode || 'any',
+            true_label: p.true_label || '',
+            false_label: p.false_label || '',
         });
         setEditingRuleId(rule.id);
         setIsRuleFormOpen(true);
@@ -296,17 +320,49 @@ export default function StrategyDetail() {
     const handleSaveRule = async (e) => {
         e.preventDefault();
         try {
-            let parsedParams = {};
-            if (ruleForm.params.trim()) {
-                try {
-                    parsedParams = JSON.parse(ruleForm.params);
-                } catch (e) {
-                    alert("Invalid JSON format for params");
+            let params = { data_type: ruleForm.data_type };
+
+            if (ruleForm.data_type === 'boolean') {
+                if (ruleForm.true_label.trim()) params.true_label = ruleForm.true_label.trim();
+                if (ruleForm.false_label.trim()) params.false_label = ruleForm.false_label.trim();
+            } else if (ruleForm.data_type === 'percent' || ruleForm.data_type === 'number') {
+                params.operator = ruleForm.operator;
+                params.target_value = parseFloat(ruleForm.target_value);
+                if (ruleForm.operator === 'between') {
+                    params.target_max = parseFloat(ruleForm.target_max);
+                }
+                if (ruleForm.data_type === 'percent') {
+                    params.unit = '%';
+                } else if (ruleForm.unit.trim()) {
+                    params.unit = ruleForm.unit.trim();
+                }
+            } else if (ruleForm.data_type === 'choice') {
+                const opts = ruleForm.options_text
+                    .split(',')
+                    .map(s => s.trim())
+                    .filter(Boolean);
+                if (opts.length === 0) {
+                    alert('Enter at least one option separated by commas (e.g., Engulfing, Directional Pressure, Liquidity Sweep).');
                     return;
+                }
+                params.options = opts;
+                params.match_mode = ruleForm.match_mode || 'any';
+                if (params.match_mode === 'exact') {
+                    params.target_value = ruleForm.target_value.trim() || opts[0];
+                }
+            } else if (ruleForm.data_type === 'text') {
+                params.operator = ruleForm.operator || 'equals';
+                if (params.operator !== 'any' && ruleForm.target_value.trim()) {
+                    params.target_value = ruleForm.target_value.trim();
                 }
             }
 
-            const payload = { ...ruleForm, params: parsedParams };
+            const payload = {
+                rule_type: ruleForm.rule_type,
+                label: ruleForm.label.trim(),
+                is_required: Boolean(ruleForm.is_required),
+                params,
+            };
 
             if (editingRuleId) {
                 await api.put(`/strategies/${id}/rules/${editingRuleId}`, payload);
@@ -1064,87 +1120,325 @@ export default function StrategyDetail() {
                 )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                <h3 style={{ margin: 0 }}>Strategy Rules</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div>
+                    <h3 style={{ margin: 0, color: 'var(--accent)' }}>CESTR Playbook Rules</h3>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                        Condition · Entry · Stop · Target · Risk — typed rules with auto-evaluation on trade entry.
+                    </div>
+                </div>
                 <button
                     onClick={() => isRuleFormOpen ? resetRuleForm() : setIsRuleFormOpen(true)}
-                    style={{ background: 'var(--border-color)', color: 'var(--text-primary)', padding: '0.5rem 1rem', border: 'none', cursor: 'pointer', borderRadius: '4px' }}
+                    style={{ background: 'var(--border-color)', color: 'var(--text-primary)', padding: '0.5rem 1rem', border: 'none', cursor: 'pointer', borderRadius: '4px', fontWeight: 'bold' }}
                 >
-                    {isRuleFormOpen ? 'Cancel' : '+ Add Rule'}
+                    {isRuleFormOpen ? 'Cancel' : '+ Add CESTR Rule'}
                 </button>
             </div>
 
             {isRuleFormOpen && (
-                <div style={{ background: 'var(--bg-panel)', padding: '1.5rem', borderRadius: '8px', marginBottom: '2rem' }}>
+                <div style={{ background: 'var(--bg-panel)', padding: '1.5rem', borderRadius: '8px', marginBottom: '1.75rem', border: '1px solid var(--border-color)' }}>
                     <form onSubmit={handleSaveRule} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                        <div style={{ display: 'flex', gap: '1rem' }}>
-                            <select
-                                value={ruleForm.rule_type}
-                                onChange={e => setRuleForm({ ...ruleForm, rule_type: e.target.value })}
-                                style={{ padding: '0.5rem', flex: 1 }}
-                            >
-                                <option value="entry">Entry Rule</option>
-                                <option value="exit">Exit Rule</option>
-                                <option value="risk">Risk Rule</option>
-                                <option value="filter">Filter</option>
-                            </select>
-                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-secondary)' }}>
+                        {/* CESTR Pillar Selector */}
+                        <div>
+                            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.35rem' }}>
+                                CESTR Pillar
+                            </label>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.45rem' }}>
+                                {CESTR_PILLARS.map(p => {
+                                    const active = ruleForm.rule_type === p.id;
+                                    return (
+                                        <button
+                                            key={p.id}
+                                            type="button"
+                                            onClick={() => setRuleForm({ ...ruleForm, rule_type: p.id })}
+                                            style={{
+                                                padding: '0.5rem 0.35rem',
+                                                borderRadius: '6px',
+                                                border: `1px solid ${active ? p.text : 'var(--border-color)'}`,
+                                                background: active ? p.bg : 'var(--bg-color)',
+                                                color: active ? p.text : 'var(--text-secondary)',
+                                                fontWeight: active ? 'bold' : 'normal',
+                                                cursor: 'pointer',
+                                                fontSize: '0.8rem',
+                                            }}
+                                        >
+                                            <span style={{ opacity: 0.75, marginRight: '0.25rem' }}>{p.code}</span>
+                                            {p.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
+                                {getPillarMeta(ruleForm.rule_type).hint}
+                            </div>
+                        </div>
+
+                        {/* Rule Name + Required */}
+                        <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                            <div style={{ flex: '1 1 280px' }}>
+                                <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                                    Rule Name
+                                </label>
+                                <input
+                                    placeholder="e.g., Market Structure Break, 200 MA Crossover, Liquidity Sweep"
+                                    value={ruleForm.label}
+                                    onChange={e => setRuleForm({ ...ruleForm, label: e.target.value })}
+                                    required
+                                    style={{ width: '100%', padding: '0.5rem' }}
+                                />
+                            </div>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-secondary)', paddingBottom: '0.45rem', cursor: 'pointer', fontSize: '0.85rem' }}>
                                 <input
                                     type="checkbox"
                                     checked={ruleForm.is_required}
                                     onChange={e => setRuleForm({ ...ruleForm, is_required: e.target.checked })}
                                 />
-                                Required
+                                Required (flags violation if failed)
                             </label>
                         </div>
-                        <input
-                            placeholder="Rule Label (e.g., Price > 200 EMA)"
-                            value={ruleForm.label}
-                            onChange={e => setRuleForm({ ...ruleForm, label: e.target.value })}
-                            required
-                            style={{ padding: '0.5rem' }}
-                        />
+
+                        {/* Data Type Selector */}
                         <div>
-                            <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.25rem', color: 'var(--text-muted)' }}>Parameters (JSON)</label>
-                            <textarea
-                                placeholder='{"threshold": 200}'
-                                value={ruleForm.params}
-                                onChange={e => setRuleForm({ ...ruleForm, params: e.target.value })}
-                                style={{ padding: '0.5rem', width: '100%', minHeight: '60px', fontFamily: 'monospace' }}
-                            />
+                            <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
+                                Data Type &amp; Evaluation
+                            </label>
+                            <select
+                                value={ruleForm.data_type}
+                                onChange={e => {
+                                    const nextDt = e.target.value;
+                                    setRuleForm(prev => ({
+                                        ...prev,
+                                        data_type: nextDt,
+                                        operator: nextDt === 'text' ? 'equals' : '>=',
+                                        target_value: '',
+                                        target_max: '',
+                                    }));
+                                }}
+                                style={{ width: '100%', padding: '0.5rem' }}
+                            >
+                                {DATA_TYPES.map(dt => (
+                                    <option key={dt.id} value={dt.id}>{dt.label}</option>
+                                ))}
+                            </select>
                         </div>
-                        <button type="submit" style={{ background: 'var(--accent)', color: 'var(--bg-color)', padding: '0.5rem', fontWeight: 'bold', border: 'none', cursor: 'pointer', borderRadius: '4px' }}>
-                            {editingRuleId ? 'Update Rule' : 'Save Rule'}
+
+                        {/* Type-Specific Condition Inputs */}
+                        {ruleForm.data_type === 'boolean' && (
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', padding: '0.85rem', background: 'var(--bg-color)', borderRadius: '6px' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                                        Custom Pass Word (optional, default: True)
+                                    </label>
+                                    <input
+                                        placeholder="e.g., Confirmed, Met, Yes"
+                                        value={ruleForm.true_label}
+                                        onChange={e => setRuleForm({ ...ruleForm, true_label: e.target.value })}
+                                        style={{ width: '100%', padding: '0.45rem' }}
+                                    />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                                        Custom Fail Word (optional, default: False)
+                                    </label>
+                                    <input
+                                        placeholder="e.g., Not Met, Skipped, No"
+                                        value={ruleForm.false_label}
+                                        onChange={e => setRuleForm({ ...ruleForm, false_label: e.target.value })}
+                                        style={{ width: '100%', padding: '0.45rem' }}
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        {(ruleForm.data_type === 'percent' || ruleForm.data_type === 'number') && (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.75rem', padding: '0.85rem', background: 'var(--bg-color)', borderRadius: '6px' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Condition</label>
+                                    <select
+                                        value={ruleForm.operator}
+                                        onChange={e => setRuleForm({ ...ruleForm, operator: e.target.value })}
+                                        style={{ width: '100%', padding: '0.45rem' }}
+                                    >
+                                        {NUMERIC_OPERATORS.map(op => <option key={op.id} value={op.id}>{op.label}</option>)}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                                        {ruleForm.operator === 'between' ? 'Min Value' : 'Target Value'} {ruleForm.data_type === 'percent' ? '(%)' : ''}
+                                    </label>
+                                    <input
+                                        type="number"
+                                        step="any"
+                                        required
+                                        placeholder={ruleForm.data_type === 'percent' ? 'e.g. 30' : 'e.g. 200'}
+                                        value={ruleForm.target_value}
+                                        onChange={e => setRuleForm({ ...ruleForm, target_value: e.target.value })}
+                                        style={{ width: '100%', padding: '0.45rem' }}
+                                    />
+                                </div>
+                                {ruleForm.operator === 'between' && (
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                                            Max Value {ruleForm.data_type === 'percent' ? '(%)' : ''}
+                                        </label>
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            required
+                                            placeholder={ruleForm.data_type === 'percent' ? 'e.g. 61.8' : 'e.g. 500'}
+                                            value={ruleForm.target_max}
+                                            onChange={e => setRuleForm({ ...ruleForm, target_max: e.target.value })}
+                                            style={{ width: '100%', padding: '0.45rem' }}
+                                        />
+                                    </div>
+                                )}
+                                {ruleForm.data_type === 'number' && (
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Unit (optional)</label>
+                                        <input
+                                            placeholder="e.g. pips, R, ATR, MA"
+                                            value={ruleForm.unit}
+                                            onChange={e => setRuleForm({ ...ruleForm, unit: e.target.value })}
+                                            style={{ width: '100%', padding: '0.45rem' }}
+                                        />
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {ruleForm.data_type === 'choice' && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '0.85rem', background: 'var(--bg-color)', borderRadius: '6px' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>
+                                        Valid Playbook Options (comma-separated)
+                                    </label>
+                                    <input
+                                        required
+                                        placeholder="e.g., Engulfing, Directional Pressure, Liquidity Sweep"
+                                        value={ruleForm.options_text}
+                                        onChange={e => setRuleForm({ ...ruleForm, options_text: e.target.value })}
+                                        style={{ width: '100%', padding: '0.45rem' }}
+                                    />
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Pass Condition</label>
+                                        <select
+                                            value={ruleForm.match_mode}
+                                            onChange={e => setRuleForm({ ...ruleForm, match_mode: e.target.value })}
+                                            style={{ width: '100%', padding: '0.45rem' }}
+                                        >
+                                            <option value="any">Any listed option passes</option>
+                                            <option value="exact">Must match one specific option</option>
+                                        </select>
+                                    </div>
+                                    {ruleForm.match_mode === 'exact' && (
+                                        <div>
+                                            <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Required Option</label>
+                                            <select
+                                                value={ruleForm.target_value}
+                                                onChange={e => setRuleForm({ ...ruleForm, target_value: e.target.value })}
+                                                style={{ width: '100%', padding: '0.45rem' }}
+                                            >
+                                                <option value="">-- Select --</option>
+                                                {ruleForm.options_text.split(',').map(s => s.trim()).filter(Boolean).map(opt => (
+                                                    <option key={opt} value={opt}>{opt}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {ruleForm.data_type === 'text' && (
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', padding: '0.85rem', background: 'var(--bg-color)', borderRadius: '6px' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Match Rule</label>
+                                    <select
+                                        value={ruleForm.operator}
+                                        onChange={e => setRuleForm({ ...ruleForm, operator: e.target.value })}
+                                        style={{ width: '100%', padding: '0.45rem' }}
+                                    >
+                                        {TEXT_OPERATORS.map(op => <option key={op.id} value={op.id}>{op.label}</option>)}
+                                    </select>
+                                </div>
+                                {ruleForm.operator !== 'any' && (
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Expected Word / Phrase</label>
+                                        <input
+                                            required
+                                            placeholder="e.g., New LL, Bullish BOS"
+                                            value={ruleForm.target_value}
+                                            onChange={e => setRuleForm({ ...ruleForm, target_value: e.target.value })}
+                                            style={{ width: '100%', padding: '0.45rem' }}
+                                        />
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        <button type="submit" style={{ background: 'var(--accent)', color: '#0f172a', padding: '0.6rem 1.25rem', fontWeight: 'bold', border: 'none', cursor: 'pointer', borderRadius: '4px', width: 'fit-content' }}>
+                            {editingRuleId ? 'Update Rule' : 'Save CESTR Rule'}
                         </button>
                     </form>
                 </div>
             )}
 
             {rules.length === 0 ? (
-                <p style={{ color: 'var(--text-muted)' }}>No rules configured yet.</p>
+                <p style={{ color: 'var(--text-muted)', marginBottom: '2.5rem' }}>
+                    No CESTR rules configured yet. Add your Condition, Entry, Stop, Target, and Risk rules above.
+                </p>
             ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '3rem' }}>
-                    {rules.map(rule => (
-                        <div key={rule.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-panel)', padding: '1rem', borderRadius: '4px' }}>
-                            <div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem' }}>
-                                    <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', padding: '0.2rem 0.5rem', borderRadius: '4px', background: rule.rule_type === 'risk' ? '#ef4444' : rule.rule_type === 'entry' ? '#22c55e' : '#3b82f6', color: 'white' }}>
-                                        {rule.rule_type}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem', marginBottom: '3rem' }}>
+                    {CESTR_PILLARS.map(pillar => {
+                        const group = rules.filter(r => canonicalPillar(r.rule_type) === pillar.id);
+                        if (group.length === 0) return null;
+                        return (
+                            <div key={pillar.id}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                                    <span style={{
+                                        padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 'bold',
+                                        background: pillar.bg, color: pillar.text, textTransform: 'uppercase'
+                                    }}>
+                                        {pillar.code} · {pillar.label}
                                     </span>
-                                    <strong style={{ color: rule.is_required ? 'var(--text-primary)' : 'var(--text-muted)' }}>{rule.label}</strong>
+                                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>({group.length})</span>
                                 </div>
-                                {Object.keys(rule.params).length > 0 && (
-                                    <pre style={{ margin: '0.5rem 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)', background: 'var(--bg-color)', padding: '0.5rem', borderRadius: '4px' }}>
-                                        {JSON.stringify(rule.params)}
-                                    </pre>
-                                )}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                                    {group.map(rule => (
+                                        <div key={rule.id} style={{
+                                            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem',
+                                            background: 'var(--bg-panel)', padding: '0.85rem 1rem', borderRadius: '6px',
+                                            borderLeft: `3px solid ${pillar.solid}`
+                                        }}>
+                                            <div style={{ minWidth: 0, flex: 1 }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                                                    <strong style={{ color: 'var(--text-primary)' }}>{rule.label}</strong>
+                                                    {rule.is_required ? (
+                                                        <span style={{ fontSize: '0.68rem', padding: '0.12rem 0.45rem', borderRadius: '999px', background: 'rgba(239, 68, 68, 0.14)', color: '#f87171', fontWeight: 'bold' }}>
+                                                            Required
+                                                        </span>
+                                                    ) : (
+                                                        <span style={{ fontSize: '0.68rem', padding: '0.12rem 0.45rem', borderRadius: '999px', background: 'var(--bg-color)', color: 'var(--text-muted)', border: '1px solid var(--border-color)' }}>
+                                                            Optional
+                                                        </span>
+                                                    )}
+                                                    <span style={{ fontSize: '0.74rem', padding: '0.15rem 0.5rem', borderRadius: '4px', background: 'var(--bg-color)', color: 'var(--accent)', border: '1px solid var(--border-color)' }}>
+                                                        {formatRuleSpec(rule)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <div style={{ display: 'flex', gap: '0.85rem', flexShrink: 0 }}>
+                                                <button onClick={() => handleEditRuleClick(rule)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.85rem' }}>Edit</button>
+                                                <button onClick={() => handleDeleteRule(rule.id)} style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '1.2rem', lineHeight: 1 }}>×</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
-                            <div style={{ display: 'flex', gap: '1rem' }}>
-                                <button onClick={() => handleEditRuleClick(rule)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.875rem' }}>Edit</button>
-                                <button onClick={() => handleDeleteRule(rule.id)} style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '1.2rem' }}>×</button>
-                            </div>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
 

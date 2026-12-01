@@ -2,8 +2,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field, ValidationError, ConfigDict
+from typing import List, Optional
 from app.database import get_db
 from app.models.strategy import Strategy, StrategyRule, StrategyDeposit
 from app.models.trade import Trade
@@ -16,30 +15,10 @@ from app.api.deps import get_current_user
 from app.models.user import User
 from app.services import trade_service, risk_service, log_service
 from app.schemas.trade import TradeCreate
+from app.utils import cestr_rules
 from app.utils.security import encrypt_secret, decrypt_secret, verify_password
 
 router = APIRouter(prefix="/strategies", tags=["Strategies"])
-
-
-# --- FIX FOR BUG 29: Pydantic Validation Models for Rule Params ---
-
-class RiskRuleParams(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-
-    requires_sl: Optional[bool] = None
-    max_lot_size: Optional[float] = Field(
-        None, gt=0, allow_inf_nan=False, description="Must be > 0"
-    )
-    min_rr: Optional[float] = Field(
-        None, gt=0, allow_inf_nan=False, description="Must be strictly positive"
-    )
-
-
-class FilterRuleParams(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    # Example for future expansion, ensuring lists are actually lists
-    sessions: Optional[List[str]] = None
-    max_daily_trades: Optional[int] = Field(None, ge=1)
 
 
 # --- Strategy Endpoints ---
@@ -285,35 +264,6 @@ def delete_strategy(
 
 # --- Strategy Rule Endpoints ---
 
-# --- Helper: Sanitize JSON Parameters ---
-
-def sanitize_rule_params(rule_type: str, params: dict) -> dict:
-    if not params:
-        return {}
-
-    try:
-        if rule_type == 'risk':
-            validated = RiskRuleParams(**params)
-            return validated.model_dump(exclude_none=True)
-
-        elif rule_type == 'filter':
-            validated = FilterRuleParams(**params)
-            return validated.model_dump(exclude_none=True)
-
-    except ValidationError as e:
-        errors = [
-            f"{err['loc'][0]}: {err['msg']}"
-            for err in e.errors()
-        ]
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid rule parameters: {', '.join(errors)}"
-        )
-
-    # For unhandled rule types, prevent arbitrary garbage data injection.
-    return {}
-
-
 @router.get("/{strategy_id}/rules", response_model=List[StrategyRuleOut])
 def get_strategy_rules(
     strategy_id: int,
@@ -338,7 +288,7 @@ def create_strategy_rule(
     if not strategy:
         raise HTTPException(status_code=404, detail="Strategy not found")
 
-    clean_params = sanitize_rule_params(rule_in.rule_type, rule_in.params)
+    clean_params = cestr_rules.sanitize_rule_params(rule_in.rule_type, rule_in.params)
 
     new_rule = StrategyRule(
         **rule_in.model_dump(exclude={"params"}),
@@ -378,7 +328,7 @@ def update_strategy_rule(
     if not rule:
         raise HTTPException(status_code=404, detail="Rule not found")
 
-    clean_params = sanitize_rule_params(rule_in.rule_type, rule_in.params)
+    clean_params = cestr_rules.sanitize_rule_params(rule_in.rule_type, rule_in.params)
 
     update_data = rule_in.model_dump(exclude={"params"})
 
@@ -397,8 +347,14 @@ def update_strategy_rule(
     ).all()
 
     for trade in open_trades:
+        for ck in trade.condition_checks:
+            if ck.rule_id == rule.id:
+                new_passed, new_val, _ = cestr_rules.evaluate_rule_check(rule, ck.actual_value, ck.passed)
+                ck.passed = new_passed
+                ck.actual_value = new_val
+
         checks_data = [
-            {"rule_id": c.rule_id, "passed": c.passed}
+            {"rule_id": c.rule_id, "passed": c.passed, "actual_value": c.actual_value, "note": c.note}
             for c in trade.condition_checks
         ]
 

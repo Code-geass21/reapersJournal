@@ -16,6 +16,7 @@ from app.models.strategy import Strategy, StrategyRule
 from app.models.trade import Trade, TradeConditionCheck, TradeExecution
 from app.schemas.trade import TradeConditionCheckCreate, TradeCreate
 from app.services import log_service, pnl_service, risk_service, trade_service
+from app.utils import cestr_rules
 from app.utils.forex_sessions import get_forex_session
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -250,11 +251,20 @@ def build_strategy_import_template(db: Session, user_id: int, strategy_id: int) 
     dv_emotion.add(f"M2:M{max_template_row}")
 
     if rules:
-        dv_rule = DataValidation(type="list", formula1='"PASS,FAIL"', allow_blank=True)
-        ws.add_data_validation(dv_rule)
-        for idx in range(len(rules)):
+        for idx, r in enumerate(rules):
             col_letter = get_column_letter(len(BASE_HEADERS) + idx + 1)
-            dv_rule.add(f"{col_letter}2:{col_letter}{max_template_row}")
+            r_params = r.params or {}
+            dt = r_params.get("data_type") or "boolean"
+            if dt == "boolean":
+                dv_rule = DataValidation(type="list", formula1='"PASS,FAIL"', allow_blank=True)
+                ws.add_data_validation(dv_rule)
+                dv_rule.add(f"{col_letter}2:{col_letter}{max_template_row}")
+            elif dt == "choice" and r_params.get("options"):
+                opts_csv = ",".join(str(o).replace('"', '') for o in r_params["options"])
+                if len(opts_csv) < 240:
+                    dv_opt = DataValidation(type="list", formula1=f'"{opts_csv}"', allow_blank=True)
+                    ws.add_data_validation(dv_opt)
+                    dv_opt.add(f"{col_letter}2:{col_letter}{max_template_row}")
 
     out = io.BytesIO()
     wb.save(out)
@@ -295,6 +305,7 @@ def import_trades_from_excel(
 
     strategy_rules = db.query(StrategyRule).filter(StrategyRule.strategy_id == strategy_id).all()
     valid_rule_ids = {r.id for r in strategy_rules}
+    rule_by_id = {r.id: r for r in strategy_rules}
 
     for idx, h in enumerate(raw_headers):
         if not h:
@@ -402,13 +413,27 @@ def import_trades_from_excel(
                 rval = row[cidx]
                 if rval is None or str(rval).strip() == "":
                     continue
-                sval = str(rval).strip().lower()
-                if sval in ("pass", "true", "yes", "1", "y"):
-                    checks.append(TradeConditionCheckCreate(rule_id=rid, passed=True))
-                elif sval in ("fail", "false", "no", "0", "n"):
-                    checks.append(TradeConditionCheckCreate(rule_id=rid, passed=False))
+                raw_str = str(rval).strip()
+                sval = raw_str.lower()
+                rule_obj = rule_by_id.get(rid)
+                dt = ((rule_obj.params or {}).get("data_type") or "boolean") if rule_obj else "boolean"
+
+                if dt == "boolean":
+                    passed_val, clean_val, _ = cestr_rules.evaluate_rule_check(rule_obj, raw_str, None)
+                    if sval not in ("pass", "true", "yes", "1", "y", "fail", "false", "no", "0", "n") and clean_val not in (
+                        (rule_obj.params or {}).get("true_label"),
+                        (rule_obj.params or {}).get("false_label"),
+                    ):
+                        raise ValueError(f"Invalid rule value '{rval}' in column '{raw_headers[cidx]}'. Use PASS or FAIL.")
+                    checks.append(TradeConditionCheckCreate(rule_id=rid, passed=passed_val, actual_value=clean_val))
                 else:
-                    raise ValueError(f"Invalid rule value '{rval}' in column '{raw_headers[cidx]}'. Use PASS or FAIL.")
+                    if sval in ("pass", "true", "yes"):
+                        checks.append(TradeConditionCheckCreate(rule_id=rid, passed=True))
+                    elif sval in ("fail", "false", "no"):
+                        checks.append(TradeConditionCheckCreate(rule_id=rid, passed=False))
+                    else:
+                        passed_val, clean_val, _ = cestr_rules.evaluate_rule_check(rule_obj, raw_str, None)
+                        checks.append(TradeConditionCheckCreate(rule_id=rid, passed=passed_val, actual_value=clean_val))
 
             parsed_rows.append({
                 "excel_row": excel_row_num,
@@ -543,6 +568,7 @@ def import_trades_from_excel(
                     trade_id=new_trade.id,
                     rule_id=ck.rule_id,
                     passed=ck.passed,
+                    actual_value=ck.actual_value,
                     note=ck.note,
                 ))
 

@@ -1269,3 +1269,110 @@ def test_restore_validation_returns_400_and_preferences_roundtrip(client, db, te
         assert len(prefs_dump) == 1
         assert prefs_dump[0]["refresh_secs"] == 45
         assert prefs_dump[0]["theme"] == "light"
+
+
+# ---------------- CESTR Typed Strategy Rules (C / E / S / T / R) ----------------
+def test_cestr_typed_rules_evaluation_dashboard_and_export(client, db, test_user_data):
+    import csv
+    import io
+    import zipfile
+
+    d = test_user_data
+    iid = d["instrument_id"]
+
+    # 1. Create dedicated strategy
+    s_res = client.post("/api/strategies/", headers=d["headers"], json={
+        "name": "CESTR Typed Playbook Strategy",
+        "market": "FOREX",
+        "funding_mode": "non_systematic",
+    })
+    assert s_res.status_code == 200, s_res.text
+    sid = s_res.json()["id"]
+
+    # 2. Define 5 typed CESTR rules across all pillars and data types
+    rule_specs = [
+        ("condition", "Market Structure Break", True,  {"data_type": "percent", "operator": ">=", "target_value": 30}),
+        ("entry",     "Entry Trigger Pattern",  True,  {"data_type": "choice",  "options": ["Engulfing", "Directional Pressure", "Liquidity Sweep"], "match_mode": "any"}),
+        ("stop",      "SL Buffer Pips",         True,  {"data_type": "number",  "operator": "between", "target_value": 5, "target_max": 15, "unit": "pips"}),
+        ("target",    "Structure Word",         False, {"data_type": "text",    "operator": "equals", "target_value": "New LL"}),
+        ("risk",      "News Clear",             True,  {"data_type": "boolean", "true_label": "Confirmed", "false_label": "Blocked"}),
+    ]
+    rule_ids = {}
+    for rtype, label, req, params in rule_specs:
+        rr = client.post(f"/api/strategies/{sid}/rules", headers=d["headers"], json={
+            "rule_type": rtype, "label": label, "is_required": req, "params": params,
+        })
+        assert rr.status_code == 200, rr.text
+        rule_ids[rtype] = rr.json()["id"]
+
+    # 3. Trade 1: All rules PASS (35% >= 30%, Liquidity Sweep, 8 pips in 5..15, New LL, Confirmed)
+    t1 = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0950, "size": 1.0,
+        "condition_checks": [
+            {"rule_id": rule_ids["condition"], "actual_value": "35"},
+            {"rule_id": rule_ids["entry"],     "actual_value": "Liquidity Sweep"},
+            {"rule_id": rule_ids["stop"],      "actual_value": "8"},
+            {"rule_id": rule_ids["target"],    "actual_value": "New LL"},
+            {"rule_id": rule_ids["risk"],      "actual_value": "Confirmed"},
+        ],
+    })
+    assert t1.status_code == 200, t1.text
+    t1_data = t1.json()
+    assert t1_data["rule_violations"] == {}
+    checks_t1 = {c["rule_id"]: c for c in t1_data["condition_checks"]}
+    assert all(c["passed"] is True for c in checks_t1.values())
+    assert checks_t1[rule_ids["condition"]]["actual_value"] == "35"
+    assert checks_t1[rule_ids["entry"]]["actual_value"] == "Liquidity Sweep"
+
+    # Close Trade 1 at a profit (+$500)
+    c1 = client.put(f"/api/trades/{t1_data['id']}", headers=d["headers"], json={
+        "direction": "long", "status": "closed", "exit_price": 1.1050,
+    })
+    assert c1.status_code == 200, c1.text
+
+    # 4. Trade 2: Fails Condition (18% < 30%) & Entry (Random Candle) -> still saves, auto-marks FAIL, logs violations
+    t2 = client.post("/api/trades/", headers=d["headers"], json={
+        "strategy_id": sid, "instrument_id": iid, "direction": "long",
+        "entry_price": 1.1000, "stop_loss": 1.0950, "size": 1.0,
+        "condition_checks": [
+            {"rule_id": rule_ids["condition"], "actual_value": "18"},
+            {"rule_id": rule_ids["entry"],     "actual_value": "Random Candle"},
+            {"rule_id": rule_ids["stop"],      "actual_value": "10"},
+            {"rule_id": rule_ids["risk"],      "actual_value": "Confirmed"},
+        ],
+    })
+    assert t2.status_code == 200, t2.text
+    t2_data = t2.json()
+    checks_t2 = {c["rule_id"]: c for c in t2_data["condition_checks"]}
+    assert checks_t2[rule_ids["condition"]]["passed"] is False
+    assert checks_t2[rule_ids["condition"]]["actual_value"] == "18"
+    assert checks_t2[rule_ids["entry"]]["passed"] is False
+    assert f"rule_{rule_ids['condition']}" in t2_data["rule_violations"]
+    assert "18%" in t2_data["rule_violations"][f"rule_{rule_ids['condition']}"]
+    assert f"rule_{rule_ids['entry']}" in t2_data["rule_violations"]
+
+    # Close Trade 2 at a loss (-$300)
+    c2 = client.put(f"/api/trades/{t2_data['id']}", headers=d["headers"], json={
+        "direction": "long", "status": "closed", "exit_price": 1.0970,
+    })
+    assert c2.status_code == 200, c2.text
+
+    # 5. Dashboard behavior.rule_stats reflects Passed (+$500, 100%) vs Failed (-$300, 0%) for Market Structure Break
+    dash = client.get(f"/api/dashboard/performance?strategy_ids={sid}", headers=d["headers"])
+    assert dash.status_code == 200, dash.text
+    rstats = {r["rule_id"]: r for r in dash.json()["behavior"]["rule_stats"]}
+    cond_stat = rstats[rule_ids["condition"]]
+    assert cond_stat["passed_trades"] == 1 and cond_stat["passed_pnl"] == pytest.approx(500.0, abs=0.01)
+    assert cond_stat["failed_trades"] == 1 and cond_stat["failed_pnl"] == pytest.approx(-300.0, abs=0.01)
+
+    # 6. Analytics ZIP exports actual_value in 03_trade_condition_checks.csv and rule_spec in 07_strategies_and_rules.csv
+    exp = client.get(f"/api/export/analytics?strategy_id={sid}", headers=d["headers"])
+    assert exp.status_code == 200, exp.text
+    with zipfile.ZipFile(io.BytesIO(exp.content), "r") as zf:
+        ck_rows = list(csv.DictReader(io.StringIO(zf.read("csv/03_trade_condition_checks.csv").decode("utf-8"))))
+        assert any(int(r["trade_id"]) == t1_data["id"] and r["actual_value"] == "35" and r["passed"] == "true" for r in ck_rows)
+        assert any(int(r["trade_id"]) == t2_data["id"] and r["actual_value"] == "18" and r["passed"] == "false" for r in ck_rows)
+
+        sr_rows = list(csv.DictReader(io.StringIO(zf.read("csv/07_strategies_and_rules.csv").decode("utf-8"))))
+        assert any(int(r["rule_id"]) == rule_ids["condition"] and ">= 30%" in r["rule_spec"] for r in sr_rows)

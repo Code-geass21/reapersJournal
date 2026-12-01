@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models.instrument import Instrument
 from app.models.strategy import Strategy, StrategyDeposit, StrategyRule
 from app.models.trade import Trade, TradeConditionCheck, TradeExecution
+from app.utils import cestr_rules
 from app.utils.forex_sessions import get_forex_session
 from app.utils.trading_math import calculate_pips, calculate_quote_pnl
 
@@ -211,6 +212,7 @@ def _empty_response(net_funding: float) -> Dict[str, Any]:
             "out_of_plan": {"trades": 0, "wins": 0, "win_rate": 0.0, "net_pnl": 0.0, "expectancy": 0.0},
             "avg_checklist_compliance_pct": None,
             "grade_stats": [], "reason_stats": [], "factor_stats": [],
+            "rule_stats": [],
             "trade_count_decay": [], "violations_per_week": [],
         },
     }
@@ -307,15 +309,19 @@ def get_performance_stats(
         ):
             exits_by_trade[ex.trade_id].append(ex)
 
-    # Condition checks & required rules for checklist compliance
+    # Condition checks & rules for checklist compliance + per-rule performance
     req_rules_by_strat: Dict[int, set] = defaultdict(set)
+    rule_lookup: Dict[int, StrategyRule] = {}
     if strat_map:
         for r in (
             db.query(StrategyRule)
-            .filter(StrategyRule.strategy_id.in_(list(strat_map.keys())), StrategyRule.is_required.is_(True))
+            .filter(StrategyRule.strategy_id.in_(list(strat_map.keys())))
+            .order_by(StrategyRule.sort_order.asc(), StrategyRule.id.asc())
             .all()
         ):
-            req_rules_by_strat[r.strategy_id].add(r.id)
+            rule_lookup[r.id] = r
+            if r.is_required:
+                req_rules_by_strat[r.strategy_id].add(r.id)
 
     checks_by_trade: Dict[int, List[TradeConditionCheck]] = defaultdict(list)
     if closed_ids:
@@ -421,6 +427,7 @@ def get_performance_stats(
     grade_data = defaultdict(lambda: {"wins": 0, "losses": 0, "total": 0, "pnl": 0.0})
     reason_data = defaultdict(lambda: {"wins": 0, "losses": 0, "total": 0, "pnl": 0.0})
     factor_data = defaultdict(lambda: {"wins": 0, "losses": 0, "total": 0, "pnl": 0.0})
+    rule_perf = defaultdict(lambda: {"p_trades": 0, "p_wins": 0, "p_losses": 0, "p_pnl": 0.0, "f_trades": 0, "f_wins": 0, "f_losses": 0, "f_pnl": 0.0})
     in_plan_bucket = {"trades": 0, "wins": 0, "losses": 0, "pnl": 0.0}
     out_plan_bucket = {"trades": 0, "wins": 0, "losses": 0, "pnl": 0.0}
 
@@ -605,6 +612,21 @@ def get_performance_stats(
         if req_ids:
             passed_ids = {c.rule_id for c in checks_by_trade[t.id] if c.passed and c.rule_id in req_ids}
             checklist_scores.append((len(passed_ids) / len(req_ids)) * 100.0)
+
+        for ck in checks_by_trade[t.id]:
+            if ck.rule_id not in rule_lookup:
+                continue
+            rp = rule_perf[ck.rule_id]
+            if ck.passed:
+                rp["p_trades"] += 1
+                rp["p_wins"] += is_win
+                rp["p_losses"] += is_loss
+                rp["p_pnl"] += pnl
+            else:
+                rp["f_trades"] += 1
+                rp["f_wins"] += is_win
+                rp["f_losses"] += is_loss
+                rp["f_pnl"] += pnl
 
     # 4. Chronological Equity Curve, Period Curves (Trade/Daily/Weekly/Monthly), Drawdown & Sharpe
     realized_events.sort(key=lambda item: (item[0], item[1], item[2]))
@@ -992,6 +1014,27 @@ def get_performance_stats(
                     })
         return cells
 
+    pillar_rank = {"condition": 0, "entry": 1, "stop": 2, "target": 3, "risk": 4}
+    rule_stats = []
+    for rid, rp in rule_perf.items():
+        robj = rule_lookup[rid]
+        p_res = rp["p_wins"] + rp["p_losses"]
+        f_res = rp["f_wins"] + rp["f_losses"]
+        canon = cestr_rules.canonical_pillar(robj.rule_type)
+        rule_stats.append({
+            "rule_id": rid,
+            "rule_type": canon,
+            "label": robj.label,
+            "spec": cestr_rules.format_rule_spec(robj.params),
+            "passed_trades": rp["p_trades"],
+            "passed_win_rate": round((rp["p_wins"] / p_res) * 100, 1) if p_res > 0 else 0.0,
+            "passed_pnl": round(rp["p_pnl"], 2),
+            "failed_trades": rp["f_trades"],
+            "failed_win_rate": round((rp["f_wins"] / f_res) * 100, 1) if f_res > 0 else 0.0,
+            "failed_pnl": round(rp["f_pnl"], 2),
+        })
+    rule_stats.sort(key=lambda x: (pillar_rank.get(x["rule_type"], 9), -x["passed_pnl"]))
+
     return {
         "net_funding": round(net_funding, 2),
         "total_trades": total_trades,
@@ -1078,6 +1121,7 @@ def get_performance_stats(
             "grade_stats": grade_stats,
             "reason_stats": reason_stats,
             "factor_stats": factor_stats,
+            "rule_stats": rule_stats,
             "trade_count_decay": trade_count_decay,
             "violations_per_week": violations_per_week,
         },

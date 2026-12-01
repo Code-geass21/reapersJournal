@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.user import User
+from app.utils import cestr_rules
 from app.utils.forex_sessions import get_forex_session as _forex_session
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -343,9 +344,12 @@ def _build_excel_bytes(
         ]
         if single_strategy_rule_cols:
             check_map = r.get("_rule_pass_map", {})
+            val_map = r.get("_rule_val_map", {})
             for rid, _ in single_strategy_rule_cols:
                 passed = check_map.get(rid)
-                row_vals.append("PASS" if passed is True else ("FAIL" if passed is False else "—"))
+                aval = val_map.get(rid)
+                status_txt = "PASS" if passed is True else ("FAIL" if passed is False else "—")
+                row_vals.append(f"{status_txt} ({aval})" if (aval and status_txt != "—") else status_txt)
         ws_tr.append(row_vals)
 
     _style_sheet(
@@ -395,13 +399,14 @@ def _build_excel_bytes(
     ws_ck = wb.create_sheet("Rule Checks")
     ws_ck.append([
         "Check ID", "Trade ID", "Strategy", "Pair", "Rule ID", "Rule Type",
-        "Rule Label", "Required", "Passed", "Note",
+        "Rule Label", "Required", "Passed", "Actual Value", "Note",
     ])
     for r in check_rows:
         ws_ck.append([
             r["check_id"], r["trade_id"], r["strategy_name"], r["symbol"], r["rule_id"], r["rule_type"],
             r["rule_label"], "Yes" if r["is_required"] else "No",
             "PASS" if r["passed"] is True else ("FAIL" if r["passed"] is False else "—"),
+            r.get("actual_value") or "",
             r["note"],
         ])
     _style_sheet(ws_ck)
@@ -876,6 +881,7 @@ def build_analytics_bundle(
             # Condition Checks for this trade
             t_checks = checks_by_trade.get(tid, [])
             rule_pass_map: Dict[int, Optional[bool]] = {}
+            rule_val_map: Dict[int, str] = {}
             req_total = 0
             req_passed = 0
             for ck in t_checks:
@@ -885,8 +891,10 @@ def build_analytics_bundle(
                 passed_val = _pick(ck, "passed", "is_passed", "checked")
                 if passed_val is not None:
                     passed_val = bool(passed_val)
+                actual_val = ck.get("actual_value") or ""
                 if rid is not None:
                     rule_pass_map[rid] = passed_val
+                    rule_val_map[rid] = actual_val
                 if is_req:
                     req_total += 1
                     if passed_val is True:
@@ -902,13 +910,14 @@ def build_analytics_bundle(
                     "rule_label": _pick(rule_obj, "label", "name", "description", default=f"Rule {rid}") or "",
                     "is_required": is_req,
                     "passed": passed_val,
+                    "actual_value": actual_val,
                     "note": _pick(ck, "note", "notes", default="") or "",
                 })
             # Fallback total required rules if no check rows were written for a strategy with checklist rules
             if req_total == 0:
                 checklist_req = [
                     r for r in strat_rules
-                    if str(_pick(r, "rule_type", default="")).lower() in ("entry", "exit", "filter")
+                    if str(_pick(r, "rule_type", default="")).lower() in ("condition", "entry", "stop", "target", "risk", "filter", "exit")
                     and bool(_pick(r, "is_required", "required", default=True))
                 ]
                 req_total = len(checklist_req)
@@ -1099,6 +1108,7 @@ def build_analytics_bundle(
                 "what_went_wrong": raw_review.get("what_went_wrong") or "",
                 "lesson_learned": raw_review.get("lesson_learned") or "",
                 "_rule_pass_map": rule_pass_map,
+                "_rule_val_map": rule_val_map,
             }
             enriched_trades_excel.append(base_record)
             enriched_trades_csv.append({
@@ -1204,6 +1214,7 @@ def build_analytics_bundle(
                 "rule_type": "",
                 "rule_label": "",
                 "is_required": "",
+                "rule_spec": "",
                 "params_json": "",
             })
         else:
@@ -1222,6 +1233,7 @@ def build_analytics_bundle(
                     "rule_type": _pick(r, "rule_type", default="") or "",
                     "rule_label": _pick(r, "label", "name", "description", default="") or "",
                     "is_required": bool(_pick(r, "is_required", "required", default=True)),
+                    "rule_spec": cestr_rules.format_rule_spec(r.get("params")),
                     "params_json": params_str,
                 })
 
@@ -1343,7 +1355,7 @@ def build_analytics_bundle(
             "csv/03_trade_condition_checks.csv",
             [
                 "check_id", "trade_id", "strategy_id", "strategy_name", "symbol",
-                "rule_id", "rule_type", "rule_label", "is_required", "passed", "note",
+                "rule_id", "rule_type", "rule_label", "is_required", "passed", "actual_value", "note",
             ],
             check_csv_rows,
         ),
@@ -1371,7 +1383,7 @@ def build_analytics_bundle(
             [
                 "strategy_id", "strategy_name", "strategy_is_active", "funding_mode",
                 "sip_amount_usd", "strategy_created_at_utc", "risk_config_json",
-                "rule_id", "rule_type", "rule_label", "is_required", "params_json",
+                "rule_id", "rule_type", "rule_label", "is_required", "rule_spec", "params_json",
             ],
             strat_rules_csv_rows,
         ),

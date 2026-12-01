@@ -18,7 +18,8 @@ class PostTradeReview(BaseModel):
 
 class TradeConditionCheckBase(BaseModel):
     rule_id: int
-    passed: bool
+    passed: bool = False
+    actual_value: Optional[str] = None
     note: Optional[str] = None
 
 
@@ -137,6 +138,7 @@ class TradeUpdate(BaseModel):
     emotion: Optional[str] = None
     post_trade_reason: Optional[str] = None
     post_trade_review: Optional[PostTradeReview] = None
+    condition_checks: Optional[List[TradeConditionCheckCreate]] = None
     # NOTE: initial_stop_loss is strictly omitted here to prevent retroactive tampering (Bug 74)
 
 

@@ -195,6 +195,19 @@ class WeeklyViolationPoint(BaseModel):
     trades: int
 
 
+class RuleEdgeStat(BaseModel):
+    rule_id: int
+    rule_type: str
+    label: str
+    spec: str = ""
+    passed_trades: int = 0
+    passed_win_rate: float = 0.0
+    passed_pnl: float = 0.0
+    failed_trades: int = 0
+    failed_win_rate: float = 0.0
+    failed_pnl: float = 0.0
+
+
 class BehaviorMetrics(BaseModel):
     in_plan: PlanSplitStat = Field(default_factory=PlanSplitStat)
     out_of_plan: PlanSplitStat = Field(default_factory=PlanSplitStat)
@@ -204,6 +217,7 @@ class BehaviorMetrics(BaseModel):
     factor_stats: List[CategoryStat] = Field(default_factory=list)
     trade_count_decay: List[DecayPoint] = Field(default_factory=list)
     violations_per_week: List[WeeklyViolationPoint] = Field(default_factory=list)
+    rule_stats: List[RuleEdgeStat] = Field(default_factory=list)
 
 
 class PerformanceStatsOut(BaseModel):

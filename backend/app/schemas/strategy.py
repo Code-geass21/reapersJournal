@@ -95,7 +95,7 @@ class BrokerRevealRequest(BaseModel):
 
 # --- Strategy Rule Schemas ---
 class StrategyRuleBase(BaseModel):
-    rule_type: Literal['entry', 'exit', 'risk', 'filter']
+    rule_type: Literal['condition', 'entry', 'stop', 'target', 'risk', 'filter', 'exit']
     label: str
     params: Dict[str, Any] = Field(default_factory=dict)
     is_required: bool = True

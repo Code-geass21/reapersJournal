@@ -5,6 +5,7 @@ import LivePriceBadge from '../components/LivePriceBadge';
 import { useLivePrices } from '../hooks/useLivePrices';
 import { SESSION_COLORS } from '../utils/sessions';
 import { DatePicker, DateTimePicker } from '../components/DatePicker';
+import { CESTR_PILLARS, canonicalPillar, formatRuleSpec } from '../utils/cestr';
 
 const toISTDateTimeLocal = (input = new Date()) => {
     const dt = typeof input === 'string' ? new Date(input) : input;
@@ -590,23 +591,62 @@ export default function TradeDetail() {
                 )}
             </div>
 
-            {/* Checklist */}
+            {/* CESTR Playbook Scorecard */}
             <div style={{ marginBottom: '2rem' }}>
-                <h3 style={{ margin: '0 0 1rem 0' }}>Strategy Checklist</h3>
+                <h3 style={{ margin: '0 0 1rem 0' }}>CESTR Playbook Scorecard</h3>
                 {rules.length === 0 ? (
                     <p style={{ color: 'var(--text-muted)' }}>No rules defined for this strategy.</p>
                 ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        {rules.map(rule => {
-                            const check = trade.condition_checks.find(c => c.rule_id === rule.id);
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        {CESTR_PILLARS.map(pillar => {
+                            const group = rules.filter(r => canonicalPillar(r.rule_type) === pillar.id);
+                            if (group.length === 0) return null;
                             return (
-                                <div key={rule.id} style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '1rem', background: 'var(--bg-panel)', borderRadius: '4px' }}>
-                                    <div style={{ width: '24px', height: '24px', borderRadius: '4px', background: check ? (check.passed ? '#22c55e' : '#ef4444') : 'var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '0.8rem' }}>
-                                        {check ? (check.passed ? '✓' : '✗') : '?'}
+                                <div key={pillar.id}>
+                                    <div style={{ fontSize: '0.72rem', fontWeight: 'bold', color: pillar.text, textTransform: 'uppercase', marginBottom: '0.45rem' }}>
+                                        {pillar.code} · {pillar.label}
                                     </div>
-                                    <div style={{ flex: 1 }}>
-                                        <div style={{ color: 'var(--text-primary)' }}>{rule.label}</div>
-                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{rule.rule_type} {rule.is_required ? '(Required)' : ''}</div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                                        {group.map(rule => {
+                                            const check = (trade.condition_checks || []).find(c => c.rule_id === rule.id);
+                                            const unit = rule.params?.data_type === 'percent' ? '%' : (rule.params?.unit ? ` ${rule.params.unit}` : '');
+                                            return (
+                                                <div key={rule.id} style={{
+                                                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem',
+                                                    padding: '0.85rem 1rem', background: 'var(--bg-panel)', borderRadius: '6px',
+                                                    borderLeft: `3px solid ${pillar.solid}`
+                                                }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0 }}>
+                                                        <div style={{
+                                                            width: '24px', height: '24px', borderRadius: '4px', flexShrink: 0,
+                                                            background: check ? (check.passed ? '#22c55e' : '#ef4444') : 'var(--border-color)',
+                                                            display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '0.8rem', fontWeight: 'bold'
+                                                        }}>
+                                                            {check ? (check.passed ? '✓' : '✗') : '?'}
+                                                        </div>
+                                                        <div>
+                                                            <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                                                                {rule.label}
+                                                                {rule.is_required && <span style={{ color: '#ef4444', marginLeft: '0.3rem', fontSize: '0.75rem' }}>(Required)</span>}
+                                                            </div>
+                                                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                                                Target: {formatRuleSpec(rule)}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    {check?.actual_value && (
+                                                        <span style={{
+                                                            padding: '0.2rem 0.6rem', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 'bold',
+                                                            background: 'var(--bg-color)', border: '1px solid var(--border-color)',
+                                                            color: check.passed ? '#4ade80' : '#f87171', whiteSpace: 'nowrap'
+                                                        }}>
+                                                            Logged: {check.actual_value}{unit}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                 </div>
                             );

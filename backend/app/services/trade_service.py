@@ -9,6 +9,7 @@ from app.models.instrument import Instrument
 from app.models.strategy import Strategy, StrategyRule
 from app.schemas.trade import TradeCreate, TradeUpdate, TradeExecutionCreate, TradeSwapCreate
 from app.services import pnl_service, log_service, alert_service, risk_service
+from app.utils import cestr_rules
 from app.utils.trading_math import calculate_quote_pnl
 from app.utils.forex_sessions import get_forex_session
 
@@ -16,17 +17,45 @@ IST = timezone(timedelta(hours=5, minutes=30))
 CENT = Decimal("0.01")
 
 
-def _evaluate_rule_violations(db: Session, strategy_id: int, trade_in: TradeCreate) -> dict:
+def _evaluate_rules_and_checks(db: Session, strategy_id: int, trade_in: TradeCreate):
+    """
+    Evaluates all CESTR typed checks (plus legacy JSON risk params) and returns:
+      (violations_dict, normalized_checks_list)
+    """
     rules = db.query(StrategyRule).filter(StrategyRule.strategy_id == strategy_id).all()
+    rule_by_id = {r.id: r for r in rules}
+    incoming_by_rule = {c.rule_id: c for c in (trade_in.condition_checks or [])}
+
     violations = {}
-    check_map = {c.rule_id: c.passed for c in trade_in.condition_checks}
+    normalized_checks = []
+    evaluated_map = {}
+
+    for rule_id, ck in incoming_by_rule.items():
+        rule = rule_by_id.get(rule_id)
+        if not rule:
+            continue
+        passed, clean_val, reason = cestr_rules.evaluate_rule_check(rule, ck.actual_value, ck.passed)
+        evaluated_map[rule_id] = (passed, clean_val, reason)
+        normalized_checks.append({
+            "rule_id": rule_id,
+            "passed": passed,
+            "actual_value": clean_val,
+            "note": ck.note,
+        })
 
     for rule in rules:
-        if rule.is_required and not check_map.get(rule.id, False):
-            violations[f"rule_{rule.id}"] = f"Required rule '{rule.label}' was not passed."
+        pillar = cestr_rules.canonical_pillar(rule.rule_type).title()
+        if rule.id in evaluated_map:
+            passed, _, reason = evaluated_map[rule.id]
+        else:
+            passed, _, reason = False, None, None
+
+        if rule.is_required and not passed:
+            detail = f" ({reason})" if reason else ""
+            violations[f"rule_{rule.id}"] = f"Required {pillar} rule '{rule.label}' was not passed{detail}."
 
         params = rule.params or {}
-        if rule.rule_type == 'risk':
+        if rule.rule_type == 'risk' and 'data_type' not in params:
             if params.get('requires_sl', False) and not trade_in.stop_loss:
                 violations['risk_no_sl'] = f"Risk Rule '{rule.label}' requires a Stop Loss."
 
@@ -52,6 +81,12 @@ def _evaluate_rule_violations(db: Session, strategy_id: int, trade_in: TradeCrea
                             violations['risk_min_rr'] = f"Trade RR ({calc_rr:.2f}) is below strategy minimum ({min_rr})."
                     else:
                         violations['risk_invalid_sl'] = "Invalid Stop Loss placement. Risk must be > 0."
+
+    return violations, normalized_checks
+
+
+def _evaluate_rule_violations(db: Session, strategy_id: int, trade_in: TradeCreate) -> dict:
+    violations, _ = _evaluate_rules_and_checks(db, strategy_id, trade_in)
     return violations
 
 
@@ -284,7 +319,7 @@ def create_trade(db: Session, user_id: int, trade_in: TradeCreate) -> Trade:
 
     new_trade = Trade(**trade_data, user_id=user_id)
 
-    violations = _evaluate_rule_violations(db, trade_in.strategy_id, trade_in)
+    violations, normalized_checks = _evaluate_rules_and_checks(db, trade_in.strategy_id, trade_in)
 
     risk_violations, enforcement_mode = risk_service.evaluate_trade_risk(
         db=db,
@@ -324,9 +359,8 @@ def create_trade(db: Session, user_id: int, trade_in: TradeCreate) -> Trade:
         )
     db.add(new_execution)
 
-    for check_data in trade_in.condition_checks:
-        new_check = TradeConditionCheck(**check_data.model_dump(), trade_id=new_trade.id)
-        db.add(new_check)
+    for check_data in normalized_checks:
+        db.add(TradeConditionCheck(**check_data, trade_id=new_trade.id))
 
     if violations:
         violation_text = " | ".join(violations.values())
@@ -348,6 +382,7 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
         raise HTTPException(status_code=404, detail="Trade not found")
 
     update_data = trade_in.model_dump(exclude_unset=True)
+    incoming_checks = update_data.pop('condition_checks', None)
 
     if 'strategy_id' in update_data and update_data['strategy_id'] != trade.strategy_id:
         strategy = db.query(Strategy).filter(Strategy.id == update_data['strategy_id'], Strategy.user_id == user_id).first()
@@ -490,6 +525,24 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
     for key, value in update_data.items():
         setattr(trade, key, value)
 
+    if incoming_checks is not None and trade.status != 'cancelled':
+        eval_input = TradeCreate(
+            strategy_id=trade.strategy_id,
+            instrument_id=trade.instrument_id,
+            direction=trade.direction,
+            entry_price=float(trade.entry_price),
+            size=float(trade.size),
+            stop_loss=float(trade.stop_loss) if trade.stop_loss else None,
+            take_profit=float(trade.take_profit) if trade.take_profit else None,
+            condition_checks=incoming_checks,
+        )
+        _, normalized_checks = _evaluate_rules_and_checks(db, trade.strategy_id, eval_input)
+        db.query(TradeConditionCheck).filter(TradeConditionCheck.trade_id == trade.id).delete()
+        for ck_data in normalized_checks:
+            db.add(TradeConditionCheck(**ck_data, trade_id=trade.id))
+        db.flush()
+        re_eval_needed = True
+
     instrument = db.query(Instrument).filter(Instrument.id == trade.instrument_id).first()
 
     if any(k in update_data for k in ('spread_value', 'spread_unit', 'size', 'entry_price', 'instrument_id')):
@@ -514,7 +567,10 @@ def update_trade(db: Session, user_id: int, trade_id: int, trade_in: TradeUpdate
 
     # Re-evaluate strategy constraints based on edits
     if re_eval_needed and trade.status == 'open':
-        checks_data = [{"rule_id": c.rule_id, "passed": c.passed} for c in trade.condition_checks]
+        checks_data = [
+            {"rule_id": c.rule_id, "passed": c.passed, "actual_value": c.actual_value, "note": c.note}
+            for c in db.query(TradeConditionCheck).filter(TradeConditionCheck.trade_id == trade.id).all()
+        ]
         current_state = TradeCreate(
             strategy_id=trade.strategy_id,
             instrument_id=trade.instrument_id,

@@ -233,6 +233,9 @@ export default function TradeForm() {
             }
 
             if (id) {
+                if (trade.status !== 'closed') {
+                    payload.condition_checks = conditionChecks;
+                }
                 await api.put(`/trades/${id}`, payload);
             } else {
                 payload.condition_checks = conditionChecks;
@@ -543,8 +546,12 @@ export default function TradeForm() {
                     <textarea value={trade.notes} onChange={e => setTrade({ ...trade, notes: e.target.value })} style={{ width: '100%', padding: '0.5rem', minHeight: '100px' }} />
                 </div>
 
-                {!id && (
-                    <ConditionChecklist strategyId={trade.strategy_id} onChecksChange={setConditionChecks} />
+                {trade.status !== 'closed' && (
+                    <ConditionChecklist
+                        strategyId={trade.strategy_id}
+                        initialChecks={conditionChecks}
+                        onChecksChange={setConditionChecks}
+                    />
                 )}
 
                 <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>

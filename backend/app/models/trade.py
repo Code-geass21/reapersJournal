@@ -76,6 +76,7 @@ class TradeConditionCheck(Base):
     trade_id = Column(Integer, ForeignKey("trades.id", ondelete="CASCADE"), nullable=False)
     rule_id = Column(Integer, ForeignKey("strategy_rules.id", ondelete="CASCADE"), nullable=False)
     passed = Column(Boolean, nullable=False)
+    actual_value = Column(Text, nullable=True)
     note = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -8,6 +8,7 @@ from app.models.instrument import Instrument
 from app.models.strategy import Strategy
 from app.models.trade import Trade
 from app.models.user import User
+from app.utils import cestr_rules
 
 IGNORED_FIELDS = {
     "id",
@@ -195,6 +196,8 @@ def _fmt_val(key: str, val: Any, ctx: Dict[str, Dict[int, Any]]) -> str:
             return str(val)
     if isinstance(val, list):
         return ", ".join(str(x).replace("_", " ") for x in val)
+    if key == "params" and isinstance(val, dict):
+        return cestr_rules.format_rule_spec(val)
     if isinstance(val, dict):
         return ", ".join(f"{k}: {v}" for k, v in val.items())
     text_val = str(val)

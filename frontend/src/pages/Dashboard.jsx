@@ -9,6 +9,7 @@ import {
 import NewsPanel from '../components/NewsPanel';
 import StrategyPicker from '../components/StrategyPicker';
 import { DateRangePicker } from '../components/DatePicker';
+import { getPillarMeta } from '../utils/cestr';
 
 const TABS = [
     { id: 'summary',  label: 'Summary',              helpTopic: 'metrics-edge-profitability' },
@@ -898,6 +899,58 @@ export default function Dashboard() {
                                     color="var(--accent)"
                                 />
                             </div>
+
+                            {bh.rule_stats?.length > 0 && (
+                                <div style={cardStyle}>
+                                    <h3 style={{ margin: '0 0 0.25rem 0', color: 'var(--text-primary)' }}>CESTR Playbook Rule Edge</h3>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
+                                        Compare Win % and Net P&amp;L when each playbook rule was Passed vs. Failed/Skipped on closed trades.
+                                    </div>
+                                    <div style={{ overflowX: 'auto' }}>
+                                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left' }}>
+                                            <thead>
+                                                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
+                                                    <th style={{ padding: '0.5rem 0.4rem' }}>Pillar</th>
+                                                    <th style={{ padding: '0.5rem 0.4rem' }}>Rule</th>
+                                                    <th style={{ padding: '0.5rem 0.4rem' }}>Condition</th>
+                                                    <th style={{ padding: '0.5rem 0.4rem' }}>When Passed</th>
+                                                    <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Passed P&amp;L</th>
+                                                    <th style={{ padding: '0.5rem 0.4rem' }}>When Failed</th>
+                                                    <th style={{ padding: '0.5rem 0.4rem', textAlign: 'right' }}>Failed P&amp;L</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {bh.rule_stats.map(row => {
+                                                    const pm = getPillarMeta(row.rule_type);
+                                                    return (
+                                                        <tr key={row.rule_id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                                                            <td style={{ padding: '0.55rem 0.4rem' }}>
+                                                                <span style={{ padding: '0.15rem 0.45rem', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 'bold', background: pm.bg, color: pm.text }}>
+                                                                    {pm.code} · {pm.label}
+                                                                </span>
+                                                            </td>
+                                                            <td style={{ padding: '0.55rem 0.4rem', fontWeight: 600, color: 'var(--text-primary)' }}>{row.label}</td>
+                                                            <td style={{ padding: '0.55rem 0.4rem', color: 'var(--text-muted)' }}>{row.spec}</td>
+                                                            <td style={{ padding: '0.55rem 0.4rem' }}>
+                                                                {row.passed_trades > 0 ? `${row.passed_trades} (${row.passed_win_rate}%)` : '—'}
+                                                            </td>
+                                                            <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right', fontWeight: 'bold', color: row.passed_pnl >= 0 ? '#22c55e' : '#ef4444' }}>
+                                                                {row.passed_trades > 0 ? fmtSignedUsd(row.passed_pnl) : '—'}
+                                                            </td>
+                                                            <td style={{ padding: '0.55rem 0.4rem' }}>
+                                                                {row.failed_trades > 0 ? `${row.failed_trades} (${row.failed_win_rate}%)` : '—'}
+                                                            </td>
+                                                            <td style={{ padding: '0.55rem 0.4rem', textAlign: 'right', fontWeight: 'bold', color: row.failed_pnl >= 0 ? '#22c55e' : '#ef4444' }}>
+                                                                {row.failed_trades > 0 ? fmtSignedUsd(row.failed_pnl) : '—'}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Trade-Count Decay + Execution Grades */}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.5rem' }}>
