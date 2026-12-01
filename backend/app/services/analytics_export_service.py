@@ -252,7 +252,8 @@ def _build_excel_bytes(
         "Total Trades", "Closed", "Open", "Cancelled",
         "Wins", "Losses", "Breakeven", "Win Rate %",
         "Gross Profit (USD)", "Gross Loss (USD)", "Profit Factor", "Expectancy (USD)",
-        "Total Fees (USD)", "Net Realized P&L (USD)", "Current Balance (USD)", "Return on Net Funding %",
+        "Net Cost Drag (USD)", "Net Realized P&L (USD)", "Current Balance (USD)", "Return on Net Funding %",
+        "Total Commissions (USD)", "Total Spread (USD)", "Total Net Swap (USD)", "Total Other Fees (USD)",
     ]
     ws_sum.append(sum_headers)
     for r in summary_rows + [grand_total]:
@@ -264,6 +265,8 @@ def _build_excel_bytes(
             _xl_num(r["gross_profit"], 2), _xl_num(r["gross_loss"], 2), _xl_num(r["profit_factor"], 2), _xl_num(r["expectancy"], 2),
             _xl_num(r["total_fees"], 2), _xl_num(r["net_realized_pnl"], 2), _xl_num(r["current_balance"], 2),
             _xl_num(r["return_on_funding_pct"], 2),
+            _xl_num(r["total_commissions"], 2), _xl_num(r["total_spread_usd"], 2),
+            _xl_num(r["total_swaps"], 2), _xl_num(r["total_other_fees"], 2),
         ])
     _style_sheet(
         ws_sum,
@@ -271,6 +274,7 @@ def _build_excel_bytes(
             4: "#,##0.00", 5: "#,##0.00", 6: "#,##0.00",
             14: "0.00", 15: "#,##0.00", 16: "#,##0.00", 17: "0.00", 18: "#,##0.00",
             19: "#,##0.00", 20: "#,##0.00", 21: "#,##0.00", 22: "0.00",
+            23: "#,##0.00", 24: "#,##0.00", 25: "#,##0.00", 26: "#,##0.00",
         },
         bold_last_row=True,
     )
@@ -293,29 +297,54 @@ def _build_excel_bytes(
         ("total_lots", "Total Lots"),
         ("exited_lots", "Exited Lots"),
         ("open_lots", "Open Lots"),
+        ("exit_count", "Exit Count"),
+        ("is_partial_exit", "Partial Exit"),
         ("initial_stop_loss", "Initial SL"),
         ("stop_loss", "Final SL"),
         ("take_profit", "Take Profit"),
         ("sl_was_moved", "SL Moved"),
+        ("sl_move_pips", "SL Move (Pips)"),
         ("initial_risk_pips", "Init Risk (Pips)"),
+        ("initial_risk_usd", "Init Risk (USD)"),
+        ("risk_pct_of_balance", "Risk % of Bal"),
+        ("planned_reward_pips", "Planned Reward (Pips)"),
         ("planned_rr", "Planned R:R"),
         ("realized_pips", "Realized Pips"),
         ("gross_pnl_usd", "Gross P&L (USD)"),
-        ("fees_usd", "Fees (USD)"),
+        ("commission_usd", "Commission (USD)"),
+        ("spread_value", "Spread Value"),
+        ("spread_unit", "Spread Unit"),
+        ("spread_usd", "Spread (USD)"),
+        ("deduct_spread", "Spread Deducted"),
+        ("swap_usd", "Swap (USD)"),
+        ("fees_usd", "Other Fees (USD)"),
+        ("total_cost_drag_usd", "Net Cost Drag (USD)"),
+        ("fee_drag_pct", "Cost Drag %"),
         ("net_pnl_usd", "Net P&L (USD)"),
+        ("unrealized_pips", "Unrealized Pips"),
         ("unrealized_pnl_usd", "Unrealized P&L (USD)"),
         ("r_multiple", "R-Multiple"),
+        ("r_capture_ratio", "R Capture Ratio"),
         ("strategy_balance_before_usd", "Balance Before (USD)"),
+        ("cumulative_strategy_pnl_usd", "Cum. Strategy P&L (USD)"),
+        ("strategy_drawdown_usd", "Strategy Drawdown (USD)"),
         ("prior_streak", "Prior Streak"),
         ("checklist_compliance_pct", "Checklist %"),
         ("violation_count", "Violations"),
+        ("sl_alert_touches", "SL Alerts"),
+        ("tp_alert_touches", "TP Alerts"),
+        ("screenshot_count", "Screenshots"),
+        ("screenshot_tags", "Screenshot Tags"),
         ("emotion", "Emotion"),
         ("tags", "Tags"),
         ("notes", "Notes"),
         ("post_trade_reason", "Post-Trade Reason"),
         ("execution_grade", "Grade"),
         ("followed_plan", "Followed Plan"),
+        ("would_take_again", "Would Take Again"),
         ("contributing_factors", "Contributing Factors"),
+        ("what_went_well", "What Went Well"),
+        ("what_went_wrong", "What Went Wrong"),
         ("lesson_learned", "Lesson Learned"),
     ]
     rule_headers = [f"Rule: {label}" for _, label in single_strategy_rule_cols]
@@ -326,21 +355,35 @@ def _build_excel_bytes(
             "Yes" if r["followed_plan"] is True
             else ("No" if r["followed_plan"] is False else "—")
         )
+        would_take_again_val = (
+            "Yes" if r["would_take_again"] is True
+            else ("No" if r["would_take_again"] is False else "—")
+        )
         row_vals = [
             r["trade_id"], r["strategy_name"], r["symbol"], r["direction"], r["status"], r["outcome"],
             r["opened_at_ist_fmt"], r["closed_at_ist_fmt"], _xl_num(r["hold_duration_mins"], 2), r["forex_session"],
             _xl_num(r["entry_price"], 5), _xl_num(r["weighted_exit_price"], 5),
             _xl_num(r["total_lots"], 2), _xl_num(r["exited_lots"], 2), _xl_num(r["open_lots"], 2),
+            r["exit_count"], "Yes" if r["is_partial_exit"] else "No",
             _xl_num(r["initial_stop_loss"], 5), _xl_num(r["stop_loss"], 5), _xl_num(r["take_profit"], 5),
-            "Yes" if r["sl_was_moved"] else "No",
-            _xl_num(r["initial_risk_pips"], 2), _xl_num(r["planned_rr"], 2),
-            _xl_num(r["realized_pips"], 2), _xl_num(r["gross_pnl_usd"], 2), _xl_num(r["fees_usd"], 2),
-            _xl_num(r["net_pnl_usd"], 2), _xl_num(r["unrealized_pnl_usd"], 2), _xl_num(r["r_multiple"], 2),
-            _xl_num(r["strategy_balance_before_usd"], 2), r["prior_streak"],
+            "Yes" if r["sl_was_moved"] else "No", _xl_num(r["sl_move_pips"], 2),
+            _xl_num(r["initial_risk_pips"], 2), _xl_num(r["initial_risk_usd"], 2), _xl_num(r["risk_pct_of_balance"], 2),
+            _xl_num(r["planned_reward_pips"], 2), _xl_num(r["planned_rr"], 2),
+            _xl_num(r["realized_pips"], 2), _xl_num(r["gross_pnl_usd"], 2),
+            _xl_num(r["commission_usd"], 2), _xl_num(r["spread_value"], 2), r["spread_unit"],
+            _xl_num(r["spread_usd"], 2), "Yes" if r["deduct_spread"] else "No",
+            _xl_num(r["swap_usd"], 2), _xl_num(r["fees_usd"], 2),
+            _xl_num(r["total_cost_drag_usd"], 2), _xl_num(r["fee_drag_pct"], 2),
+            _xl_num(r["net_pnl_usd"], 2), _xl_num(r["unrealized_pips"], 2), _xl_num(r["unrealized_pnl_usd"], 2),
+            _xl_num(r["r_multiple"], 2), _xl_num(r["r_capture_ratio"], 2),
+            _xl_num(r["strategy_balance_before_usd"], 2), _xl_num(r["cumulative_strategy_pnl_usd"], 2),
+            _xl_num(r["strategy_drawdown_usd"], 2), r["prior_streak"],
             _xl_num(r["checklist_compliance_pct"], 1), r["violation_count"],
+            r["sl_alert_touches"], r["tp_alert_touches"],
+            r["screenshot_count"], r["screenshot_tags"],
             r["emotion"], r["tags"], r["notes"],
-            r["post_trade_reason"], r["execution_grade"], followed_plan_val,
-            r["contributing_factors"], r["lesson_learned"],
+            r["post_trade_reason"], r["execution_grade"], followed_plan_val, would_take_again_val,
+            r["contributing_factors"], r["what_went_well"], r["what_went_wrong"], r["lesson_learned"],
         ]
         if single_strategy_rule_cols:
             check_map = r.get("_rule_pass_map", {})
@@ -356,8 +399,12 @@ def _build_excel_bytes(
         ws_tr,
         col_formats={
             9: "#,##0.00", 11: "0.00000", 12: "0.00000", 13: "0.00", 14: "0.00", 15: "0.00",
-            16: "0.00000", 17: "0.00000", 18: "0.00000", 20: "0.00", 21: "0.00", 22: "0.00",
-            23: "#,##0.00", 24: "#,##0.00", 25: "#,##0.00", 26: "#,##0.00", 27: "0.00", 28: "#,##0.00", 30: "0.0",
+            18: "0.00000", 19: "0.00000", 20: "0.00000", 22: "0.00", 23: "0.00",
+            24: "#,##0.00", 25: "0.00", 26: "0.00", 27: "0.00", 28: "0.00",
+            29: "#,##0.00", 30: "#,##0.00", 31: "0.00", 33: "#,##0.00",
+            35: "#,##0.00", 36: "#,##0.00", 37: "#,##0.00", 38: "0.00",
+            39: "#,##0.00", 40: "0.00", 41: "#,##0.00", 42: "0.00", 43: "0.00",
+            44: "#,##0.00", 45: "#,##0.00", 46: "#,##0.00", 48: "0.0",
         },
     )
 
@@ -645,6 +692,10 @@ def build_analytics_bundle(
             "gross_profit": ZERO,
             "gross_loss": ZERO,
             "total_fees": ZERO,
+            "total_commissions": ZERO,
+            "total_spread_usd": ZERO,
+            "total_swaps": ZERO,
+            "total_other_fees": ZERO,
             "net_realized_pnl": ZERO,
             "current_balance": ZERO,
             "win_rate_pct": None,
@@ -857,6 +908,10 @@ def build_analytics_bundle(
             st = summary_stats[sid]
             st["total_trades"] += 1
             st["total_fees"] += total_cost_drag
+            st["total_commissions"] += commission
+            st["total_spread_usd"] += (spread_usd if deduct_spread else ZERO)
+            st["total_swaps"] += swap
+            st["total_other_fees"] += fees
             if status == "closed":
                 st["closed_trades"] += 1
                 if net_pnl_usd is not None:
@@ -1074,6 +1129,13 @@ def build_analytics_bundle(
                 "realized_pips": realized_pips,
                 "gross_pnl_usd": gross_pnl_usd,
                 "fees_usd": fees,
+                "commission_usd": commission,
+                "spread_value": spread_value,
+                "spread_unit": spread_unit,
+                "spread_usd": spread_usd,
+                "deduct_spread": deduct_spread,
+                "swap_usd": swap,
+                "total_cost_drag_usd": total_cost_drag,
                 "net_pnl_usd": net_pnl_usd,
                 "fee_drag_pct": fee_drag_pct,
                 "r_multiple": r_multiple,
@@ -1169,6 +1231,10 @@ def build_analytics_bundle(
         "gross_profit": ZERO,
         "gross_loss": ZERO,
         "total_fees": ZERO,
+        "total_commissions": ZERO,
+        "total_spread_usd": ZERO,
+        "total_swaps": ZERO,
+        "total_other_fees": ZERO,
         "net_realized_pnl": ZERO,
         "current_balance": ZERO,
         "win_rate_pct": None,
@@ -1189,7 +1255,12 @@ def build_analytics_bundle(
         st = summary_stats[s["id"]]
         _finalize_metrics(st)
         summary_rows.append(st)
-        for k in ("total_deposits", "total_withdrawals", "net_funding", "gross_profit", "gross_loss", "total_fees", "net_realized_pnl"):
+        for k in (
+            "total_deposits", "total_withdrawals", "net_funding",
+            "gross_profit", "gross_loss", "total_fees",
+            "total_commissions", "total_spread_usd", "total_swaps", "total_other_fees",
+            "net_realized_pnl",
+        ):
             grand[k] += st[k]
         for k in ("total_trades", "closed_trades", "open_trades", "cancelled_trades", "wins", "losses", "breakevens"):
             grand[k] += st[k]
