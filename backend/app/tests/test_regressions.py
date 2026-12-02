@@ -641,6 +641,9 @@ def test_custom_opened_at_and_bulk_excel_import_overrides_guardrails(client, db,
     trades_list = client.get(f"/api/trades/?strategy_id={sid}", headers=d["headers"]).json()
     by_note = {t.get("notes"): t for t in trades_list}
     assert by_note["Trade 1"]["pnl_realized"] == pytest.approx(995.0, abs=0.01)
+    assert by_note["Trade 1"]["commission"] == pytest.approx(5.0, abs=0.01)
+    dash_imp = client.get(f"/api/dashboard/performance?strategy_ids={sid}", headers=d["headers"]).json()
+    assert dash_imp["summary"]["commissions"] == pytest.approx(5.0, abs=0.01)
     assert by_note["Trade 1"]["r_multiple"] == pytest.approx(2.0, abs=0.01)
     assert by_note["Trade 1"]["condition_checks"][0]["passed"] is True
     assert by_note["Trade 2"]["pnl_realized"] == pytest.approx(-500.0, abs=0.01)

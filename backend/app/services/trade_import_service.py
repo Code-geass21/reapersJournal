@@ -38,7 +38,7 @@ BASE_HEADERS = [
     "status",
     "exit_price",
     "closed_at_ist",
-    "fees_usd",
+    "commission_usd",
     "fx_rate_to_usd",
     "emotion",
     "tags",
@@ -203,7 +203,7 @@ def build_strategy_import_template(db: Session, user_id: int, strategy_id: int) 
         ("status", "Optional. 'closed' or 'open'. If blank: 'closed' when exit_price is filled, else 'open'."),
         ("exit_price", "Required if status is 'closed'. Exit price (> 0)."),
         ("closed_at_ist", "Optional for closed trades (defaults to opened_at_ist if blank). Must be >= opened_at_ist."),
-        ("fees_usd", "Optional. Commissions/swap in USD (>= 0, default 0)."),
+        ("commission_usd", "Optional. Broker commission in USD (>= 0, default 0)."),
         ("fx_rate_to_usd", "Optional. Quote->USD rate for non-USD cross pairs (e.g. 0.006667 for JPY). Leave blank for USD pairs or USD/JPY."),
         ("emotion", "Optional. calm | anxious | fomo | overconfident | frustrated"),
         ("tags", "Optional. Comma-separated tags (e.g. breakout, london)."),
@@ -343,6 +343,13 @@ def import_trades_from_excel(
             return None
         return row_tuple[cidx]
 
+    def first_non_empty(row_tuple, *keys: str):
+        for k in keys:
+            v = cell(row_tuple, k)
+            if v is not None and str(v).strip() != "":
+                return v
+        return None
+
     # Phase 1: Validate every non-empty row before writing anything
     for excel_row_num, row in enumerate(rows_iter[1:], start=2):
         if not any(v is not None and str(v).strip() != "" for v in row):
@@ -374,7 +381,14 @@ def import_trades_from_excel(
             sl_d = _parse_decimal(cell(row, "stop_loss"), "stop_loss", required=False)
             tp_d = _parse_decimal(cell(row, "take_profit"), "take_profit", required=False)
             exit_d = _parse_decimal(cell(row, "exit_price"), "exit_price", required=False)
-            fees_d = _parse_decimal(cell(row, "fees_usd"), "fees_usd", required=False, allow_zero=True) or ZERO
+            commission_d = (
+                _parse_decimal(
+                    first_non_empty(row, "commission_usd", "commission", "fees_usd", "fee_usd", "fees"),
+                    "commission_usd",
+                    required=False,
+                    allow_zero=True,
+                ) or ZERO
+            ).quantize(CENT, rounding=ROUND_HALF_UP)
             fx_d = _parse_decimal(cell(row, "fx_rate_to_usd"), "fx_rate_to_usd", required=False)
 
             raw_status = str(cell(row, "status") or "").strip().lower()
@@ -447,7 +461,7 @@ def import_trades_from_excel(
                 "take_profit": tp_d,
                 "status": status_val,
                 "exit_price": exit_d,
-                "fees": fees_d,
+                "commission": commission_d,
                 "fx_rate": fx_rate_resolved,
                 "fx_source": fx_source,
                 "emotion": emotion_val,
@@ -484,7 +498,8 @@ def import_trades_from_excel(
                 size=float(item["size"]),
                 stop_loss=float(item["stop_loss"]) if item["stop_loss"] is not None else None,
                 take_profit=float(item["take_profit"]) if item["take_profit"] is not None else None,
-                fees=float(item["fees"]),
+                commission=float(item["commission"]),
+                fees=0.0,
                 opened_at=item["opened_utc"],
                 condition_checks=item["checks"],
             )
@@ -527,7 +542,8 @@ def import_trades_from_excel(
                 opened_at=item["opened_utc"],
                 closed_at=item["closed_utc"],
                 exit_price=item["exit_price"],
-                fees=item["fees"],
+                commission=item["commission"],
+                fees=ZERO,
                 notes=item["notes"],
                 tags=item["tags"],
                 emotion=item["emotion"],
