@@ -6,6 +6,7 @@ import {
 } from 'recharts';
 import api from '../utils/api';
 import { DateTimePicker } from '../components/DatePicker';
+import { useConfirm } from '../components/ConfirmModal';
 import { TIMEFRAMES, MARKET_REGIMES } from '../utils/studyTemplates';
 import { SESSION_COLORS } from '../utils/sessions';
 
@@ -83,6 +84,7 @@ function SampleThumbnails({ sampleId }) {
 }
 
 export default function StudyDetail() {
+    const confirm = useConfirm();
     const { id } = useParams();
     const [study, setStudy] = useState(null);
     const [summary, setSummary] = useState(null);
@@ -189,7 +191,13 @@ export default function StudyDetail() {
     };
 
     const handleDeleteSample = async (sampleId) => {
-        if (!window.confirm('Delete this observation?')) return;
+        const ok = await confirm({
+            title: 'Delete Observation',
+            message: 'Delete this recorded observation and any attached chart screenshot?',
+            confirmLabel: 'Delete',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             await api.delete(`/studies/${id}/samples/${sampleId}`);
             fetchStudyAndData();

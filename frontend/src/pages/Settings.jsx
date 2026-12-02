@@ -3,9 +3,11 @@ import api, { cachedGet, getCached } from '../utils/api';
 import { exportTradesToCSV, exportTradesToPDF, downloadAnalyticsBundle } from '../utils/export';
 import StrategyPicker from '../components/StrategyPicker';
 import { DatePicker } from '../components/DatePicker';
+import { useConfirm } from '../components/ConfirmModal';
 import { useAuth } from '../hooks/useAuth';
 
 export default function Settings() {
+    const confirm = useConfirm();
     const [activeTab, setActiveTab] = useState('profile');
     const cachedUser = getCached('/users/me');
     const [instruments, setInstruments] = useState(() => getCached('/instruments/') || []);
@@ -173,7 +175,13 @@ export default function Settings() {
     };
 
     const handleDeleteInstrument = async (inst) => {
-        if (!window.confirm(`Remove ${inst.symbol}? If historical trades use it, it will be archived instead of permanently deleted.`)) return;
+        const ok = await confirm({
+            title: `Remove ${inst.symbol}`,
+            message: `Remove ${inst.symbol}? If historical trades or studies use it, it will be archived instead of permanently deleted.`,
+            confirmLabel: 'Remove',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             const res = await api.delete(`/instruments/${inst.id}`);
             const listRes = await cachedGet('/instruments/');
@@ -222,7 +230,13 @@ export default function Settings() {
     const handleRestore = async (e) => {
         e.preventDefault();
         if (!restoreFile) return alert('Select a backup ZIP file first.');
-        if (!window.confirm("WARNING: This will overwrite your current journal data. Proceed?")) return;
+        const ok = await confirm({
+            title: 'Overwrite Journal Data',
+            message: 'WARNING: This will permanently overwrite your current journal data with the uploaded backup. Proceed?',
+            confirmLabel: 'Restore Backup',
+            danger: true,
+        });
+        if (!ok) return;
 
         setRestoring(true);
         const formData = new FormData();

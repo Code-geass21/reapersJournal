@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { cachedGet, getCached } from '../utils/api';
+import { useConfirm } from '../components/ConfirmModal';
 import {
     STUDY_TEMPLATES, STUDY_CATEGORIES, TIMEFRAMES, METRIC_DATA_TYPES
 } from '../utils/studyTemplates';
@@ -20,6 +21,7 @@ const EMPTY_STUDY = {
 };
 
 export default function BehaviourStudies() {
+    const confirm = useConfirm();
     const navigate = useNavigate();
     const [studies, setStudies] = useState(() => getCached('/studies/') || []);
     const [instruments, setInstruments] = useState(() => getCached('/instruments/?include_inactive=true') || []);
@@ -161,7 +163,13 @@ export default function BehaviourStudies() {
     };
 
     const handleDeleteStudy = async (study) => {
-        if (!window.confirm(`Delete "${study.name}" and all ${study.sample_count} recorded sample(s)? This cannot be undone.`)) return;
+        const ok = await confirm({
+            title: 'Delete Behaviour Study',
+            message: `Delete "${study.name}" and all ${study.sample_count} recorded sample(s)? This cannot be undone.`,
+            confirmLabel: 'Delete Study',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             await api.delete(`/studies/${study.id}`);
             fetchAll();

@@ -4,8 +4,10 @@ import { Link } from 'react-router-dom';
 import LivePriceBadge from '../components/LivePriceBadge';
 import { useLivePrices } from '../hooks/useLivePrices';
 import { SESSION_COLORS } from '../utils/sessions';
+import { useConfirm } from '../components/ConfirmModal';
 
 export default function Journal() {
+    const confirm = useConfirm();
     const [trades, setTrades] = useState(() => getCached('/trades/') || []);
     const [strategies, setStrategies] = useState(() => getCached('/strategies/') || []);
     const [instruments, setInstruments] = useState(() => getCached('/instruments/?include_inactive=true') || []);
@@ -83,7 +85,13 @@ export default function Journal() {
     }, [filterStrategy, filterStatus, filterSession, refreshKey]);
 
     const handleDelete = async (tradeId) => {
-        if (!window.confirm("Delete this trade? This cannot be undone.")) return;
+        const ok = await confirm({
+            title: 'Delete Trade',
+            message: 'Delete this trade? This cannot be undone.',
+            confirmLabel: 'Delete',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             await api.delete(`/trades/${tradeId}`);
             setTrades(trades.filter(t => t.id !== tradeId));

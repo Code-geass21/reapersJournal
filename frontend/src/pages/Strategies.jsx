@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api, { cachedGet, getCached } from '../utils/api';
+import { useConfirm } from '../components/ConfirmModal';
 
 export default function Strategies() {
+    const confirm = useConfirm();
     const [strategies, setStrategies] = useState(() => getCached('/strategies/') || []);
     const [loading, setLoading] = useState(() => !getCached('/strategies/'));
     const [error, setError] = useState('');
@@ -86,7 +88,13 @@ export default function Strategies() {
     };
 
     const handleDelete = async (id) => {
-        if (!window.confirm("Delete this strategy? If it has existing trades, it will be archived instead to preserve your journal history.")) return;
+        const ok = await confirm({
+            title: 'Delete Strategy',
+            message: 'Delete this strategy? If it has existing trades, it will be archived instead to preserve your journal history.',
+            confirmLabel: 'Delete',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             await api.delete(`/strategies/${id}`);
             fetchStrategies();

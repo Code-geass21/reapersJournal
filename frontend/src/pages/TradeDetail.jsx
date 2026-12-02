@@ -6,6 +6,7 @@ import { useLivePrices } from '../hooks/useLivePrices';
 import { SESSION_COLORS } from '../utils/sessions';
 import { DatePicker, DateTimePicker } from '../components/DatePicker';
 import { CESTR_PILLARS, canonicalPillar, formatRuleSpec } from '../utils/cestr';
+import { useConfirm } from '../components/ConfirmModal';
 
 const toISTDateTimeLocal = (input = new Date()) => {
     const dt = typeof input === 'string' ? new Date(input) : input;
@@ -70,6 +71,7 @@ const CONTRIBUTING_FACTORS = [
 const GRADES = ['A', 'B', 'C', 'D', 'F'];
 
 export default function TradeDetail() {
+    const confirm = useConfirm();
     const { id } = useParams();
     const [trade, setTrade] = useState(null);
     const [strategy, setStrategy] = useState(null);
@@ -208,7 +210,13 @@ export default function TradeDetail() {
     };
 
     const handleDeleteSwap = async (swapId) => {
-        if (!window.confirm('Delete this swap entry?')) return;
+        const ok = await confirm({
+            title: 'Delete Swap Entry',
+            message: 'Delete this swap entry? Trade net swap and realized P&L will recalculate.',
+            confirmLabel: 'Delete',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             await api.delete(`/trades/${id}/swaps/${swapId}`);
             fetchData();
@@ -299,7 +307,13 @@ export default function TradeDetail() {
     };
 
     const handleDeleteAttachment = async (attachmentId) => {
-        if (!window.confirm("Delete this screenshot?")) return;
+        const ok = await confirm({
+            title: 'Delete Screenshot',
+            message: 'Delete this screenshot permanently?',
+            confirmLabel: 'Delete',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             await api.delete(`/attachments/${attachmentId}`);
             fetchData();

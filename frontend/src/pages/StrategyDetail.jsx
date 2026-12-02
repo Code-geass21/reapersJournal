@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../utils/api';
 import { DatePicker } from '../components/DatePicker';
+import { useConfirm } from '../components/ConfirmModal';
 import {
     CESTR_PILLARS, DATA_TYPES, NUMERIC_OPERATORS, TEXT_OPERATORS,
     canonicalPillar, getPillarMeta, formatRuleSpec
@@ -105,6 +106,7 @@ function DualUnitInput({
 }
 
 export default function StrategyDetail() {
+    const confirm = useConfirm();
     const { id } = useParams();
     const [strategy, setStrategy] = useState(null);
     const [rules, setRules] = useState([]);
@@ -378,7 +380,13 @@ export default function StrategyDetail() {
     };
 
     const handleDeleteRule = async (ruleId) => {
-        if (!window.confirm("Delete this rule?")) return;
+        const ok = await confirm({
+            title: 'Delete Rule',
+            message: 'Delete this rule? Any historical pass/fail checks logged against it will also be removed.',
+            confirmLabel: 'Delete Rule',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             await api.delete(`/strategies/${id}/rules/${ruleId}`);
             fetchData();
@@ -401,7 +409,13 @@ export default function StrategyDetail() {
     };
 
     const handleDeleteDeposit = async (depositId) => {
-        if (!window.confirm("Delete this transaction?")) return;
+        const ok = await confirm({
+            title: 'Delete Transaction',
+            message: 'Delete this funding transaction? Strategy balance and drawdown will recalculate.',
+            confirmLabel: 'Delete',
+            danger: true,
+        });
+        if (!ok) return;
         try {
             await api.delete(`/strategies/${id}/deposits/${depositId}`);
             fetchData();
@@ -735,8 +749,14 @@ export default function StrategyDetail() {
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => {
-                                                if (window.confirm('Remove the saved encrypted broker password?')) {
+                                            onClick={async () => {
+                                                const ok = await confirm({
+                                                    title: 'Clear Broker Password',
+                                                    message: 'Remove the saved encrypted broker password from this strategy?',
+                                                    confirmLabel: 'Clear Password',
+                                                    danger: true,
+                                                });
+                                                if (ok) {
                                                     handleSaveBrokerDetails(null, true);
                                                 }
                                             }}
