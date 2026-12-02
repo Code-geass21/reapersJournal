@@ -13,6 +13,7 @@ from app.database import SessionLocal
 from app.services import log_service
 
 # Import all routers
+from app.api.studies import router as studies_router
 from app.api.auth import router as auth_router
 from app.api.strategies import router as strategies_router
 from app.api.instruments import router as instruments_router
@@ -103,6 +104,7 @@ app.include_router(help_router, prefix="/api")
 app.include_router(users_router, prefix="/api")
 app.include_router(news_router, prefix="/api")
 app.include_router(export.router, prefix="/api")
+app.include_router(studies_router, prefix="/api")
 
 @app.get("/health")
 def health_check():

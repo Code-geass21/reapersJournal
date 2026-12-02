@@ -32,6 +32,8 @@ api.interceptors.response.use(
                 invalidateCachePrefix(['/trades', '/dashboard', '/strategies', '/logs']);
             } else if (url.includes('/strategies')) {
                 invalidateCachePrefix(['/strategies', '/dashboard', '/logs']);
+            } else if (url.includes('/studies')) {
+                invalidateCachePrefix(['/studies', '/logs']);
             } else if (url.includes('/instruments')) {
                 invalidateCachePrefix(['/instruments', '/logs']);
             } else if (url.includes('/settings')) {

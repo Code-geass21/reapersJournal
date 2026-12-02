@@ -8,6 +8,7 @@ const prefetchRoute = (path) => {
     const map = {
         '/journal': ['/trades/', '/strategies/', '/instruments/?include_inactive=true'],
         '/strategies': ['/strategies/'],
+        '/studies': ['/studies/', '/instruments/?include_inactive=true'],
         '/logs': ['/logs/?limit=200&view=friendly'],
         '/settings': ['/users/me', '/instruments/', '/settings/preferences'],
         '/help': ['/help/'],
@@ -183,6 +184,7 @@ export default function Sidebar() {
                 <NavLink to="/" style={linkStyle}>Dashboard</NavLink>
                 <NavLink to="/journal" style={linkStyle} onMouseEnter={() => prefetchRoute('/journal')}>Journal</NavLink>
                 <NavLink to="/strategies" style={linkStyle} onMouseEnter={() => prefetchRoute('/strategies')}>Strategies</NavLink>
+                <NavLink to="/studies" style={linkStyle} onMouseEnter={() => prefetchRoute('/studies')}>Behaviour Study</NavLink>
                 <NavLink to="/logs" style={linkStyle} onMouseEnter={() => prefetchRoute('/logs')}>Logs</NavLink>
                 <NavLink to="/settings" style={linkStyle} onMouseEnter={() => prefetchRoute('/settings')}>Settings</NavLink>
                 <NavLink to="/help" style={linkStyle} onMouseEnter={() => prefetchRoute('/help')}>Help</NavLink>

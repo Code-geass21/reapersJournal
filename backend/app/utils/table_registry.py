@@ -1,6 +1,7 @@
 from app.models.user import User
 from app.models.strategy import Strategy, StrategyRule, StrategyDeposit
 from app.models.trade import Trade, TradeConditionCheck, TradeExecution
+from app.models.study import InstrumentStudy, StudySample
 from app.models.attachment import Attachment
 from app.models.instrument import Market, Instrument
 from app.models.app_log import AppLog
@@ -59,6 +60,16 @@ BACKUP_REGISTRY = [
         "name": "trade_condition_checks",
         "model": TradeConditionCheck,
         "user_filter": lambda query, user_id: query.join(Trade).filter(Trade.user_id == user_id)
+    },
+    {
+        "name": "instrument_studies",
+        "model": InstrumentStudy,
+        "user_filter": lambda query, user_id: query.filter(InstrumentStudy.user_id == user_id)
+    },
+    {
+        "name": "study_samples",
+        "model": StudySample,
+        "user_filter": lambda query, user_id: query.filter(StudySample.user_id == user_id)
     },
     {
         "name": "attachments",

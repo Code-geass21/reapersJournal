@@ -7,6 +7,7 @@ const CATEGORY_COLORS = {
     Funding:    { bg: 'rgba(34, 197, 94, 0.16)',  text: '#4ade80' },
     Rule:       { bg: 'rgba(59, 130, 246, 0.16)', text: '#60a5fa' },
     Instrument: { bg: 'rgba(245, 158, 11, 0.16)', text: '#fbbf24' },
+    Study:      { bg: 'rgba(14, 165, 233, 0.16)', text: '#38bdf8' },
     Account:    { bg: 'rgba(236, 72, 153, 0.16)', text: '#f472b6' },
     Export:     { bg: 'rgba(20, 184, 166, 0.16)', text: '#2dd4bf' },
     System:     { bg: 'rgba(148, 163, 184, 0.16)', text: '#94a3b8' },
@@ -151,6 +152,7 @@ export default function Logs() {
                         <option value="strategy">Strategies, Rules &amp; Guardrails</option>
                         <option value="funding">Deposits &amp; Withdrawals</option>
                         <option value="instrument">Currency Pairs</option>
+                        <option value="study">Behaviour Studies</option>
                         <option value="export">Exports</option>
                         <option value="user">Account / Users</option>
                         <option value="system">System / Worker</option>

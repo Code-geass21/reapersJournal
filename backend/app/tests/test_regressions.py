@@ -1376,3 +1376,99 @@ def test_cestr_typed_rules_evaluation_dashboard_and_export(client, db, test_user
 
         sr_rows = list(csv.DictReader(io.StringIO(zf.read("csv/07_strategies_and_rules.csv").decode("utf-8"))))
         assert any(int(r["rule_id"]) == rule_ids["condition"] and ">= 30%" in r["rule_spec"] for r in sr_rows)
+
+
+# ---------------- Instrument Behaviour & Character Study ----------------
+def test_instrument_behaviour_study_analytics_excel_and_backup_roundtrip(client, db, test_user_data):
+    import io
+    import zipfile
+    from openpyxl import load_workbook
+
+    d = test_user_data
+    iid = d["instrument_id"]
+
+    # 1. Create a Fib Retracement Depth study on the test pair
+    st_res = client.post("/api/studies/", headers=d["headers"], json={
+        "instrument_id": iid,
+        "name": "Trending Fib Retracement Depth",
+        "category": "Pullback & Fib",
+        "timeframes": ["H1", "H4"],
+        "primary_metric": {"label": "Retracement Depth", "data_type": "percent", "unit": "%", "bucket_size": 10},
+        "extra_fields": [
+            {"key": "outcome", "label": "After Pullback", "data_type": "choice", "options": ["Trend Continued", "Full Reversal"]},
+        ],
+    })
+    assert st_res.status_code == 200, st_res.text
+    study_id = st_res.json()["id"]
+
+    # 2. Log 4 observations across H1 and H4
+    samples_payload = [
+        ("2026-07-10T14:00:00+05:30", "H1", "Trending", "52", "Trend Continued"),
+        ("2026-07-12T18:00:00+05:30", "H4", "Trending", "55", "Trend Continued"),
+        ("2026-07-15T13:30:00+05:30", "H4", "Trending", "58", "Trend Continued"),
+        ("2026-07-20T15:00:00+05:30", "H1", "Trending", "72", "Full Reversal"),
+    ]
+    sample_ids = []
+    for obs_at, tf, reg, val, outcome in samples_payload:
+        r = client.post(f"/api/studies/{study_id}/samples", headers=d["headers"], json={
+            "observed_at": obs_at, "timeframe": tf, "market_regime": reg,
+            "primary_value": val, "extra_values": {"outcome": outcome},
+        })
+        assert r.status_code == 200, r.text
+        sample_ids.append(r.json()["id"])
+
+    # 3. Verify statistical summary: coverage dates, mode bucket (50-60%), median, and H4 slice
+    sm = client.get(f"/api/studies/{study_id}/summary", headers=d["headers"]).json()
+    assert sm["sample_count"] == 4
+    assert sm["date_from_ist"] == "2026-07-10"
+    assert sm["date_to_ist"] == "2026-07-20"
+    assert sm["peak_bucket"]["bucket"] == "50–60%"
+    assert sm["peak_bucket"]["count"] == 3
+    assert sm["numeric_stats"]["median"] == pytest.approx(56.5, abs=0.01)
+
+    sm_h4 = client.get(f"/api/studies/{study_id}/summary?timeframe=H4", headers=d["headers"]).json()
+    assert sm_h4["sample_count"] == 2
+    assert sm_h4["numeric_stats"]["median"] == pytest.approx(56.5, abs=0.01)
+
+    # 4. Download Excel template, append 2 rows, bulk import, and export study workbook
+    tpl = client.get(f"/api/studies/{study_id}/import-template", headers=d["headers"])
+    assert tpl.status_code == 200, tpl.text
+    wb = load_workbook(io.BytesIO(tpl.content))
+    ws = wb["Samples_Import"]
+    ws.append(["2026-08-01 14:00", "H4", "Trending", "54", "Trend Continued", "Clean H4 OB"])
+    ws.append(["2026-08-05 15:00", "H1", "Sideways", "63", "Trend Continued", "London pullback"])
+    buf = io.BytesIO()
+    wb.save(buf)
+
+    imp = client.post(
+        f"/api/studies/{study_id}/import",
+        headers=d["headers"],
+        files={"file": ("study.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert imp.status_code == 200, imp.text
+    assert imp.json()["imported_count"] == 2
+
+    exp = client.get(f"/api/studies/{study_id}/export", headers=d["headers"])
+    assert exp.status_code == 200, exp.text
+    wb_exp = load_workbook(io.BytesIO(exp.content))
+    assert wb_exp.sheetnames == ["Summary", "Samples"]
+    assert wb_exp["Samples"].max_row == 7  # header + 6 samples
+
+    # 5. Attach chart screenshot to a sample and verify backup ZIP contains studies + samples
+    png_stub = b"\x89PNG\r\n\x1a\n"
+    up = client.post(
+        "/api/attachments/",
+        headers=d["headers"],
+        data={"owner_type": "study_sample", "owner_id": str(sample_ids[0])},
+        files={"file": ("fib.png", png_stub, "image/png")},
+    )
+    assert up.status_code == 200, up.text
+    att_id = up.json()["id"]
+
+    b_res = client.get("/api/backup/download", headers=d["headers"])
+    assert b_res.status_code == 200, b_res.text
+    with zipfile.ZipFile(io.BytesIO(b_res.content), "r") as zf:
+        assert "instrument_studies.json" in zf.namelist()
+        assert "study_samples.json" in zf.namelist()
+
+    client.delete(f"/api/attachments/{att_id}", headers=d["headers"])

@@ -23,8 +23,8 @@ def upload_attachment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    if owner_type not in ['trade', 'avatar']:
-        raise HTTPException(status_code=400, detail="Invalid owner type. Must be 'trade' or 'avatar'")
+    if owner_type not in ['trade', 'avatar', 'study_sample']:
+        raise HTTPException(status_code=400, detail="Invalid owner type. Must be 'trade', 'avatar', or 'study_sample'")
 
     return attachment_service.save_attachment(
         db, file, current_user.id, owner_type, owner_id, tag=tag, caption=caption
@@ -66,6 +66,19 @@ def get_trade_attachments(
     return db.query(Attachment).filter(
         Attachment.owner_type == 'trade',
         Attachment.owner_id == trade_id,
+        Attachment.user_id == current_user.id
+    ).order_by(Attachment.created_at.desc()).all()
+
+
+@router.get("/study-sample/{sample_id}", response_model=List[AttachmentOut])
+def get_study_sample_attachments(
+    sample_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return db.query(Attachment).filter(
+        Attachment.owner_type == 'study_sample',
+        Attachment.owner_id == sample_id,
         Attachment.user_id == current_user.id
     ).order_by(Attachment.created_at.desc()).all()
 

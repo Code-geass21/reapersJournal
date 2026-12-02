@@ -22,15 +22,17 @@ throw err;
 );
 
 // Route-split pages
-const Dashboard      = lazyWithRetry(() => import('./pages/Dashboard'));
-const Journal        = lazyWithRetry(() => import('./pages/Journal'));
-const TradeForm      = lazyWithRetry(() => import('./pages/TradeForm'));
-const TradeDetail    = lazyWithRetry(() => import('./pages/TradeDetail'));
-const Strategies     = lazyWithRetry(() => import('./pages/Strategies'));
-const StrategyDetail = lazyWithRetry(() => import('./pages/StrategyDetail'));
-const Logs           = lazyWithRetry(() => import('./pages/Logs'));
-const Settings       = lazyWithRetry(() => import('./pages/Settings'));
-const Help           = lazyWithRetry(() => import('./pages/Help'));
+const Dashboard        = lazyWithRetry(() => import('./pages/Dashboard'));
+const Journal          = lazyWithRetry(() => import('./pages/Journal'));
+const TradeForm        = lazyWithRetry(() => import('./pages/TradeForm'));
+const TradeDetail      = lazyWithRetry(() => import('./pages/TradeDetail'));
+const Strategies       = lazyWithRetry(() => import('./pages/Strategies'));
+const StrategyDetail   = lazyWithRetry(() => import('./pages/StrategyDetail'));
+const BehaviourStudies = lazyWithRetry(() => import('./pages/BehaviourStudies'));
+const StudyDetail      = lazyWithRetry(() => import('./pages/StudyDetail'));
+const Logs             = lazyWithRetry(() => import('./pages/Logs'));
+const Settings         = lazyWithRetry(() => import('./pages/Settings'));
+const Help             = lazyWithRetry(() => import('./pages/Help'));
 
 function App() {
     const { token } = useAuth();
@@ -51,6 +53,8 @@ function App() {
         <Route path="/journal/:id/edit" element={<TradeForm />} />
         <Route path="/strategies" element={<Strategies />} />
         <Route path="/strategies/:id" element={<StrategyDetail />} />
+        <Route path="/studies" element={<BehaviourStudies />} />
+        <Route path="/studies/:id" element={<StudyDetail />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/logs" element={<Logs />} />
         <Route path="/help" element={<Help />} />

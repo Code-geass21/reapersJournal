@@ -137,6 +137,8 @@ def _norm_entity(entity_type: Optional[str]) -> str:
         "strategy_deposits": "strategy_deposit",
         "instruments": "instrument",
         "instrument": "instrument",
+        "instrument_studies": "study",
+        "instrument_study": "study",
         "users": "user",
         "user": "user",
         "export": "export",
@@ -553,6 +555,24 @@ def _describe_entry(
             summary = snap.get("email", "")
         else:
             title = "Updated Account"
+            changes = _diff_dicts(before, after, ctx)
+
+    # ---- STUDIES ----
+    elif norm == "study":
+        category = "Study"
+        study_name = snap.get("name") or snap.get("study_name") or f"Study #{lg.entity_id}"
+        entity_label = study_name
+        if action in ("study.create", "db_trigger.insert"):
+            title = f"Created Behaviour Study ({study_name})"
+            summary = f"{snap.get('instrument', '')} · {snap.get('category', 'Custom')}".strip(" ·")
+        elif action == "study.bulk_import":
+            title = f"Bulk Imported {snap.get('imported_count', 0)} Study Sample(s)"
+            summary = study_name
+        elif action in ("study.delete", "db_trigger.delete"):
+            title = f"Deleted Behaviour Study ({study_name})"
+            summary = "Removed study and its recorded observations."
+        else:
+            title = f"Updated Behaviour Study ({study_name})"
             changes = _diff_dicts(before, after, ctx)
 
     # ---- SYSTEM / WORKER / ERRORS ----

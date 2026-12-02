@@ -18,6 +18,7 @@ ENTITY_GROUPS = {
     "funding": ["strategy_deposits"],
     "rule": ["strategy_rules"],
     "instrument": ["instrument", "instruments"],
+    "study": ["instrument_study", "instrument_studies"],
     "user": ["user", "users"],
     "export": ["export"],
 }

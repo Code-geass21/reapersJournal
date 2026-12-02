@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_admin_user, get_current_user
 from app.database import get_db
 from app.models.instrument import Instrument, Market
+from app.models.study import InstrumentStudy
 from app.models.trade import Trade
 from app.models.user import User
 from app.schemas.instrument import InstrumentCreate, InstrumentOut
@@ -106,8 +107,9 @@ def delete_instrument(
         raise HTTPException(status_code=404, detail="Instrument not found")
 
     trade_count = db.query(Trade).filter(Trade.instrument_id == instrument_id).count()
+    study_count = db.query(InstrumentStudy).filter(InstrumentStudy.instrument_id == instrument_id).count()
 
-    if trade_count > 0:
+    if trade_count > 0 or study_count > 0:
         instrument.is_active = False
         log_service.write(
             db,
@@ -122,7 +124,7 @@ def delete_instrument(
         return {
             "action": "archived",
             "id": instrument_id,
-            "detail": f"Archived {instrument.symbol} because {trade_count} trade(s) reference it.",
+            "detail": f"Archived {instrument.symbol} because {trade_count} trade(s) and {study_count} study/studies reference it.",
         }
 
     log_service.write(

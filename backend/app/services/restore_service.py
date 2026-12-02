@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 UPLOAD_DIR = "/app/uploads"
 TEMP_DIR = "/app/backups/temp_restore"
 
+
 def secure_extract(zip_ref, target_dir):
     """Safely extracts a zip file, preventing path traversal attacks."""
     for member in zip_ref.infolist():
@@ -28,6 +29,7 @@ def secure_extract(zip_ref, target_dir):
         # Ensure the extracted path stays within the intended target directory
         if os.path.commonprefix([target_path, target_dir]) == target_dir:
             zip_ref.extract(member, target_dir)
+
 
 def process_restore(db: Session, user_id: int, zip_filepath: str):
     # Ensure a unique temp dir to prevent cross-contamination if concurrent restores happen
@@ -45,7 +47,9 @@ def process_restore(db: Session, user_id: int, zip_filepath: str):
             "strategies": {},
             "strategy_rules": {},
             "trades": {},
-            "instruments": {}
+            "instruments": {},
+            "instrument_studies": {},
+            "study_samples": {},
         }
 
         all_instruments = db.query(Instrument).all()
@@ -114,6 +118,12 @@ def process_restore(db: Session, user_id: int, zip_filepath: str):
                             else:
                                 raise HTTPException(status_code=400, detail="Restore aborted: Unmapped trade detected.")
 
+                        if row_data.get('study_id') is not None:
+                            if row_data['study_id'] in id_map["instrument_studies"]:
+                                row_data['study_id'] = id_map["instrument_studies"][row_data['study_id']]
+                            else:
+                                raise HTTPException(status_code=400, detail="Restore aborted: Unmapped study detected.")
+
                         # Remap default_strategy_ids in user_preferences to new strategy IDs
                         if table_def["name"] == "user_preferences" and row_data.get("default_strategy_ids"):
                             row_data["default_strategy_ids"] = [
@@ -131,6 +141,15 @@ def process_restore(db: Session, user_id: int, zip_filepath: str):
                                     raise HTTPException(
                                         status_code=400,
                                         detail="Restore aborted: Unmapped trade attachment detected."
+                                    )
+                            elif row_data.get("owner_type") == "study_sample":
+                                old_owner = row_data.get("owner_id")
+                                if old_owner is not None and old_owner in id_map["study_samples"]:
+                                    row_data["owner_id"] = id_map["study_samples"][old_owner]
+                                else:
+                                    raise HTTPException(
+                                        status_code=400,
+                                        detail="Restore aborted: Unmapped study screenshot detected."
                                     )
                             elif row_data.get("owner_type") == "avatar":
                                 row_data["owner_id"] = user_id
